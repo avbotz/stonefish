@@ -153,6 +153,13 @@ void SolidEntity::SetArbitraryPhysicalProperties(Scalar mass, const Vector3& ine
     T_CG2G_ = T_CG2O_ * T_O2G_;
     T_CG2H_ = T_CG_old_new.inverse() * T_CG2H_;
     P_CB_ = T_CG_old_new.inverse() * P_CB_;
+
+    //Added mass and added inertia are defined in the CG frame, which may have been rotated
+    Matrix3 R = T_CG_old_new.getBasis();
+    aMassT_ = R.transpose() * aMassT_ * R;
+    aMass_ = Vector3(aMassT_[0][0], aMassT_[1][1], aMassT_[2][2]);
+    Matrix3 aIT = R.transpose() * Matrix3(aI_.x(), 0, 0, 0, aI_.y(), 0, 0, 0, aI_.z()) * R;
+    aI_ = Vector3(aIT[0][0], aIT[1][1], aIT[2][2]);
 }
 
 void SolidEntity::SetContactProperties(bool soft, Scalar stiffness, Scalar damping)

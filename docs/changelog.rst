@@ -50,6 +50,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - *Reimplemented the added mass: exact potential flow solution for ellipsoids with the same second moments of volume as the body (previously an enclosing ellipsoid and incorrect formulas were used, overestimating the added mass many times), and anisotropic added mass including the Munk moment*
 - Added an option to override the added mass and the added inertia of bodies (``added_mass``, ``added_inertia``), including compound bodies, with parser support
 - Fixed buoyancy of compound body parts crossing the surface (stale values of other parts) and of shell bodies at the surface
+- Fixed added mass and added inertia of bodies with a user-defined CG frame rotated with respect to the principal axes (they were kept in the old frame)
 - Fixed velocities of links of branched robots (Featherstone), used to compute their hydrodynamic forces
 - *The segmentation camera labels pixels per named object (entity, sensor, actuator or communication device) instead of per internal mesh; the names of the pixel values are available from* ``SimulationManager::GetSegmentationLabels()``
 - Added pairing of a segmentation camera with another camera (``paired_camera``), which makes it render in the same frames as that camera and from its viewpoint, so that it labels that camera's images exactly

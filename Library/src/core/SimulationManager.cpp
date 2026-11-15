@@ -118,6 +118,8 @@ SimulationManager::SimulationManager(Scalar stepsPerSecond, Solver st, Collision
     SetIcSolverParams(false);
     simulationFresh_ = false;
     visionSensorsUpdated_ = false;
+    paused_ = false;
+    requestedSteps_ = 0;
     
     //Create managers
     nameManager_ = std::make_unique<NameManager>();
@@ -581,6 +583,54 @@ Atmosphere* SimulationManager::GetAtmosphere()
 btSoftMultiBodyDynamicsWorld* SimulationManager::GetDynamicsWorld()
 {
     return dynamicsWorld_.get();
+}
+
+void SimulationManager::SetPaused(bool paused)
+{
+    paused_ = paused;
+    if(!paused)
+        requestedSteps_ = 0;
+}
+
+bool SimulationManager::IsPaused() const
+{
+    return paused_;
+}
+
+void SimulationManager::RequestSteps(unsigned int steps)
+{
+    requestedSteps_ += steps;
+}
+
+unsigned int SimulationManager::GetRequestedSteps() const
+{
+    return requestedSteps_;
+}
+
+bool SimulationManager::AdvancePausedSimulation()
+{
+    if(!icProblemSolved_)
+        return false;
+
+    bool stepped = false;
+    if(requestedSteps_ > 0)
+    {
+        if(currentTime_ == 0) //Start of simulation
+        {
+            currentTime_ = GetSimulationClock();
+            timeOffset_ = currentTime_;
+        }
+        --requestedSteps_;
+        StepSimulation((Scalar)ssus_/Scalar(1000000.0)); //Exactly one step
+        stepped = true;
+    }
+    else
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+    //The time that passed is not simulated after the simulation is unpaused
+    if(currentTime_ != 0)
+        currentTime_ = GetSimulationClock();
+    return stepped;
 }
 
 void SimulationManager::VisionSensorUpdated()

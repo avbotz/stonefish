@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -488,6 +489,30 @@ namespace sf
         //! A method returning the gravity vector.
         Vector3 GetGravity() const;
         
+        //! A method used to pause the simulation. A paused simulation only advances by the steps requested with RequestSteps().
+        /*!
+         \param paused a flag specifying if the simulation should be paused
+         */
+        void SetPaused(bool paused);
+
+        //! A method informing if the simulation is paused.
+        bool IsPaused() const;
+
+        //! A method used to advance a paused simulation by a number of steps, as fast as possible (added to the steps requested before).
+        /*!
+         \param steps the number of simulation steps to perform
+         */
+        void RequestSteps(unsigned int steps);
+
+        //! A method returning the number of requested steps of a paused simulation that were not performed yet.
+        unsigned int GetRequestedSteps() const;
+
+        //! A method that advances a paused simulation, called by the simulation thread instead of stepping.
+        /*!
+         \return true if a requested step was performed
+         */
+        bool AdvancePausedSimulation();
+
         //! A method called by a vision sensor when it is updated at its rate (in the simulation thread).
         void VisionSensorUpdated();
 
@@ -610,6 +635,8 @@ namespace sf
         // State
         Scalar simulationTime_; // Time of simulation run in seconds
         bool visionSensorsUpdated_; // Vision sensors were updated in the current step
+        std::atomic<bool> paused_; // Simulation only advances by the requested steps
+        std::atomic<unsigned int> requestedSteps_; // Steps of a paused simulation to perform
         uint64_t currentTime_;  // Current system time in us
         uint64_t timeOffset_;   // Offset between simulation time and system time in us
         uint64_t ssus_;         // Simulation step time in us

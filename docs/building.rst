@@ -115,6 +115,19 @@ Internal or external code
 
 Any type of simulator will probably require some interaction with internal or external code. This can be a control algorithm implemented inside the simulator application or another application that requests data from the simulator, like sensor readings, and/or wants to modify actuator setpoints. To ensure consistency of the simulation results this data can only be read and written at specific moments in time. To facilitate easy interaction the class ``sf::SimulationManager`` provides a virtual method ``void SimulationStepCompleted(Scalar timeStep)``, which is called by the physics engine after a single simulation step is completed. Since the base class has to be subclassed to build a simulation scenario, it is easy to override another method for the interaction purposes.
 
+Pausing and stepping
+--------------------
+
+A running simulation can be paused with ``sf::SimulationManager::SetPaused(true)``. A paused simulation does not advance, unless a number of steps is requested with ``RequestSteps()``. The requested steps are simulated as fast as possible, not in real time, and ``GetRequestedSteps()`` returns how many of them are left. It allows external code to advance the simulation by an exact amount of time, e.g., to apply recorded inputs at exact moments or to run faster than real time. The methods can be called from any thread, and the simulation continues in real time, without any jump, after ``SetPaused(false)``.
+
+.. code-block:: cpp
+
+    sf::SimulationManager* sim = app.GetSimulationManager();
+    sim->SetPaused(true);
+    sim->RequestSteps(500); // 1 s of simulation at 500 steps per second
+    while(sim->GetRequestedSteps() > 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
 Timing of the vision sensors
 ----------------------------
 

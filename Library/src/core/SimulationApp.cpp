@@ -170,7 +170,12 @@ void SimulationApp::StopSimulation()
 
 void SimulationApp::StepSimulation()
 {
-    if (timeStep_ == Scalar(0)) // Real time simulation
+    if (simManager_->IsPaused()) // Only the requested steps are simulated
+    {
+        if (simManager_->AdvancePausedSimulation() && timeStep_ != Scalar(0))
+            simManager_->SimulationStepCompleted(Scalar(1)/simManager_->GetStepsPerSecond());
+    }
+    else if (timeStep_ == Scalar(0)) // Real time simulation
     {
         simManager_->AdvanceSimulation();
     }

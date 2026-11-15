@@ -595,6 +595,7 @@ namespace sf
         RenderQuality aa;
         RenderQuality ssr;
         bool verticalSync;
+        bool offscreen; //Render without a window (no display needed): only the vision sensors are rendered
         
         //! A constructor.
         RenderSettings()
@@ -608,6 +609,7 @@ namespace sf
             aa = RenderQuality::MEDIUM;
             ssr = RenderQuality::MEDIUM;
             verticalSync = false;
+            offscreen = false;
         }
     };
     

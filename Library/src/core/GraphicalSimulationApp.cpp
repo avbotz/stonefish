@@ -224,6 +224,7 @@ void GraphicalSimulationApp::Init()
     InitializeGUI(); //Initialize non-standard graphical elements
     glPipeline_ = std::make_unique<OpenGLPipeline>(rSettings_, hSettings_);
     glPipeline_->SetLockStep(lockStep_);
+    glPipeline_->SetWindowMinimized(rSettings_.offscreen); //There is no window to render the main view for
     ShowHUD();
     
     cInfo("Initializing simulation:");
@@ -246,7 +247,12 @@ void GraphicalSimulationApp::Init()
 
 void GraphicalSimulationApp::InitializeSDL()
 {
-    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_JOYSTICK);
+    //Rendering without a window uses the offscreen video driver, which needs no display (also overrides the environment)
+    if(rSettings_.offscreen)
+        SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "offscreen", SDL_HINT_OVERRIDE);
+
+    if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_JOYSTICK) != 0)
+        cCritical("SDL2: %s", SDL_GetError());
     
     //Create OpenGL contexts
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
@@ -266,8 +272,10 @@ void GraphicalSimulationApp::InitializeSDL()
                               SDL_WINDOWPOS_CENTERED,
                               windowW_,
                               windowH_,
-                              SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN// | SDL_WINDOW_ALLOW_HIGHDPI
+                              SDL_WINDOW_OPENGL | (rSettings_.offscreen ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) // | SDL_WINDOW_ALLOW_HIGHDPI
                               );
+    if(window_ == nullptr)
+        cCritical("SDL2: %s", SDL_GetError());
                               
     //Set window icon
     uint32_t rmask, gmask, bmask, amask;
@@ -672,6 +680,12 @@ bool GraphicalSimulationApp::RenderLoop()
     {
         glEndQuery(GL_TIME_ELAPSED);
         return false;
+    }
+    if(rSettings_.offscreen) //Only the vision sensors were rendered, there is nothing to display
+    {
+        glEndQuery(GL_TIME_ELAPSED);
+        glFlush(); //Start the rendering right away, there is no buffer swap to do it
+        return true;
     }
     glPipeline_->DrawDisplay();
     
@@ -1148,6 +1162,12 @@ int GraphicalSimulationApp::RenderLoadingScreen(void* data)
     
     while(app.loading_)
     {
+        if(app.rSettings_.offscreen) //Nobody is watching
+        {
+            SDL_Delay(20);
+            continue;
+        }
+
         glClear(GL_COLOR_BUFFER_BIT);
         
         //Lock to prevent adding lines to the console while rendering

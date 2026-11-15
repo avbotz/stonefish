@@ -72,6 +72,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Added pausing of the simulation and stepping of a paused simulation by a requested number of steps, as fast as possible (``SimulationManager::SetPaused()``, ``RequestSteps()``)
 - Added a seed for all random number generators of the library (``SimulationManager::SetRandomSeed()``), to make the noise of sensors and communication devices repeatable
 - Added lock-stepped rendering of the vision sensors (``GraphicalSimulationApp::SetLockStep()``): the simulation waits for the renderer, so that each frame shows the state of the simulation at the step in which it was due and no frame is skipped, independently of the speed of the computer
+- Added rendering without a window (``RenderSettings::offscreen``), using the offscreen video driver of SDL2: vision sensors can be simulated without a display, also with software rendering
 - The graphical app can render on demand (``renderOnDemand_``): a frame is drawn only when a view is due or there was input
 - Sensor cameras are rendered as they become due, paced by the fastest one: slower cameras and the window are rendered right after its frames, and the window at most every 50 ms while cameras run
 - Caustics computed only for the frames rendering cameras, at most 30 times per second, down to the bottom, on a coarser grid

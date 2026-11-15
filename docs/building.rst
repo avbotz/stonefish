@@ -156,6 +156,19 @@ When repeatable sensor data is more important than running in real time, the loc
     app.SetLockStep(true);
     app.Run();
 
+Rendering without a window
+--------------------------
+
+A *console mode* simulator cannot simulate the vision sensors. To use them on a computer without a display, e.g., in automated tests, a *graphical mode* simulator can render without a window, by setting the field ``offscreen`` of the ``sf::RenderSettings`` structure. The offscreen video driver of the SDL2 library is then used, which needs no display server, and only the vision sensors are rendered: the main view and the GUI are not drawn. Any OpenGL 4.3 implementation can be used, including software rendering, e.g., by defining the environment variable ``LIBGL_ALWAYS_SOFTWARE=1`` when using Mesa. Software rendering is slow, so it is best combined with the lock-stepped rendering described above, which keeps all frames of the vision sensors.
+
+.. code-block:: cpp
+
+    sf::RenderSettings s;
+    s.offscreen = true;
+    sf::GraphicalSimulationApp app("Simulator", dataPath, s, helperSettings, std::move(simulationManager));
+    app.SetLockStep(true);
+    app.Run();
+
 Robot Operating System (ROS)
 ----------------------------
 

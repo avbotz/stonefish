@@ -24,7 +24,9 @@
 //
 
 #include <array>
+#include <map>
 #include "core/ScenarioParser.h"
+#include "sensors/ScalarSensor.h"
 #include "core/DeviceFactory.h"
 #include "core/SimulationManager.h"
 #include "core/NED.h"
@@ -2829,6 +2831,10 @@ std::unique_ptr<Sensor, SensorDeleter> ScenarioParser::ParseSensor(XMLElement* e
             return {nullptr, nullptr};
     }
 
+    //---- Measurement errors common to all scalar sensors ----
+    if(sens != nullptr && !ParseSensorErrors(element, sens.get(), sensorName))
+        return {nullptr, nullptr};
+
     //---- Pairing ----
     if((item = element->FirstChildElement("paired_camera")) != nullptr)
     {
@@ -2866,6 +2872,114 @@ std::unique_ptr<Sensor, SensorDeleter> ScenarioParser::ParseSensor(XMLElement* e
         sens->SetVisual(GetFullPath(std::string(visFile)), scale, lookStr);
     }
     return sens;
+}
+
+bool ScenarioParser::ParseSensorErrors(XMLElement* element, Sensor* sensor, const std::string& sensorName)
+{
+    XMLElement* latency = element->FirstChildElement("latency");
+    XMLElement* dropouts = element->FirstChildElement("dropouts");
+    XMLElement* bias = element->FirstChildElement("bias");
+    XMLElement* resolution = element->FirstChildElement("resolution");
+    if(latency == nullptr && dropouts == nullptr && bias == nullptr && resolution == nullptr)
+        return true;
+
+    ScalarSensor* scalar = dynamic_cast<ScalarSensor*>(sensor);
+    if(scalar == nullptr)
+    {
+        log.Print(MessageType::WARNING, "Latency, dropouts, bias and resolution of sensor '%s' ignored (only supported by scalar sensors)!", sensorName.c_str());
+        return true;
+    }
+
+    if(latency != nullptr)
+    {
+        Scalar value;
+        Scalar jitter(0);
+        if(latency->QueryAttribute("value", &value) != XML_SUCCESS || value < Scalar(0))
+        {
+            log.Print(MessageType::ERROR, "Latency of sensor '%s' not properly defined!", sensorName.c_str());
+            return false;
+        }
+        latency->QueryAttribute("jitter", &jitter);
+        scalar->SetLatency(value, jitter);
+    }
+
+    if(dropouts != nullptr)
+    {
+        Scalar rate, duration;
+        if(dropouts->QueryAttribute("rate", &rate) != XML_SUCCESS || rate < Scalar(0)
+           || dropouts->QueryAttribute("duration", &duration) != XML_SUCCESS || duration < Scalar(0))
+        {
+            log.Print(MessageType::ERROR, "Dropouts of sensor '%s' not properly defined!", sensorName.c_str());
+            return false;
+        }
+        scalar->SetDropouts(rate, duration);
+    }
+
+    //Channels are selected by their index or by the type of quantity they measure
+    auto parseQuantity = [](const std::string& str, QuantityType& type) -> bool
+    {
+        static const std::map<std::string, QuantityType> quantities = {
+            {"unitless", QuantityType::UNITLESS}, {"length", QuantityType::LENGTH}, {"angle", QuantityType::ANGLE},
+            {"velocity", QuantityType::VELOCITY}, {"angular_velocity", QuantityType::ANGULAR_VELOCITY}, 
+            {"acceleration", QuantityType::ACCELERATION}, {"force", QuantityType::FORCE}, {"torque", QuantityType::TORQUE},
+            {"current", QuantityType::CURRENT}, {"pressure", QuantityType::PRESSURE}};
+        auto it = quantities.find(str);
+        if(it == quantities.end())
+            return false;
+        type = it->second;
+        return true;
+    };
+
+    for(; bias != nullptr; bias = bias->NextSiblingElement("bias"))
+    {
+        Scalar initial(0);
+        Scalar walk(0);
+        Scalar corrTime(0);
+        bias->QueryAttribute("initial", &initial);
+        bias->QueryAttribute("random_walk", &walk);
+        bias->QueryAttribute("correlation_time", &corrTime);
+        const char* quantity = nullptr;
+        unsigned int channel;
+        QuantityType type;
+        if(initial < Scalar(0) || walk < Scalar(0) || corrTime < Scalar(0))
+        {
+            log.Print(MessageType::ERROR, "Bias of sensor '%s' not properly defined!", sensorName.c_str());
+            return false;
+        }
+        if(bias->QueryAttribute("channel", &channel) == XML_SUCCESS && channel < scalar->GetNumOfChannels())
+            scalar->SetChannelBias(channel, initial, walk, corrTime);
+        else if(bias->QueryStringAttribute("quantity", &quantity) == XML_SUCCESS && parseQuantity(std::string(quantity), type))
+            scalar->SetBias(type, initial, walk, corrTime);
+        else
+        {
+            log.Print(MessageType::ERROR, "Bias of sensor '%s' has to be defined for a valid channel or type of quantity!", sensorName.c_str());
+            return false;
+        }
+    }
+
+    for(; resolution != nullptr; resolution = resolution->NextSiblingElement("resolution"))
+    {
+        Scalar value;
+        const char* quantity = nullptr;
+        unsigned int channel;
+        QuantityType type;
+        if(resolution->QueryAttribute("value", &value) != XML_SUCCESS || value < Scalar(0))
+        {
+            log.Print(MessageType::ERROR, "Resolution of sensor '%s' not properly defined!", sensorName.c_str());
+            return false;
+        }
+        if(resolution->QueryAttribute("channel", &channel) == XML_SUCCESS && channel < scalar->GetNumOfChannels())
+            scalar->SetChannelResolution(channel, value);
+        else if(resolution->QueryStringAttribute("quantity", &quantity) == XML_SUCCESS && parseQuantity(std::string(quantity), type))
+            scalar->SetResolution(type, value);
+        else
+        {
+            log.Print(MessageType::ERROR, "Resolution of sensor '%s' has to be defined for a valid channel or type of quantity!", sensorName.c_str());
+            return false;
+        }
+    }
+
+    return true;
 }
 
 std::unique_ptr<Light> ScenarioParser::ParseLight(XMLElement* element, std::string_view namePrefix)

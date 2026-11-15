@@ -126,6 +126,14 @@ namespace sf
         static void SeedRandomGenerator(unsigned int seed);
         
     protected:
+        //! A method called in every simulation step, after the optional internal update of the sensor.
+        /*!
+         \param dt the time step of the simulation [s]
+         \param measured a flag informing if the internal update was performed in this step
+         \return true if new data became available in this step
+         */
+        virtual bool PostUpdate(Scalar dt, bool measured);
+
         Scalar freq_;
         SDL_mutex* updateMutex_;
         

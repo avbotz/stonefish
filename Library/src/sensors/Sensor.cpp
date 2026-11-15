@@ -138,10 +138,11 @@ void Sensor::Update(Scalar dt)
         
     SDL_LockMutex(updateMutex_);
     
+    bool measured = false;
     if(freq_ <= Scalar(0)) // Every simulation tick
     {
         InternalUpdate(dt);
-        newDataAvailable_ = true;
+        measured = true;
     }
     else //Fixed rate
     {
@@ -152,13 +153,21 @@ void Sensor::Update(Scalar dt)
         {
             InternalUpdate(invFreq);
             eleapsedTime_ -= invFreq;
-            newDataAvailable_ = true;
+            measured = true;
             if(GetType() == SensorType::VISION)
                 SimulationApp::GetApp()->GetSimulationManager()->VisionSensorUpdated();
         }
     }
+
+    if(PostUpdate(dt, measured))
+        newDataAvailable_ = true;
     
     SDL_UnlockMutex(updateMutex_);
+}
+
+bool Sensor::PostUpdate(Scalar dt, bool measured)
+{
+    return measured;
 }
 
 std::vector<Renderable> Sensor::Render()

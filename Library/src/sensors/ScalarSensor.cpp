@@ -28,13 +28,68 @@
 #include "core/SimulationApp.h"
 #include "core/SimulationManager.h"
 #include "sensors/Sample.h"
+#include <random>
 
 namespace sf
 {
 
 ScalarSensor::ScalarSensor(std::string_view uniqueName, Scalar frequency, long int historyLength) 
-    : Sensor(uniqueName, frequency), sampleCount_(0), historyLen_(historyLength)
+    : Sensor(uniqueName, frequency), sampleCount_(0), historyLen_(historyLength), latency_(0), latencyJitter_(0),
+      dropoutRate_(0), dropoutDuration_(0), dropoutEnd_(-1), lastSampleTime_(-1), immediate_(false), delivered_(false)
 {
+}
+
+void ScalarSensor::SetBias(QuantityType type, Scalar initialStdDev, Scalar randomWalk, Scalar correlationTime)
+{
+    for(size_t i=0; i<channels_.size(); ++i)
+        if(channels_[i].type == type)
+            SetChannelBias(i, initialStdDev, randomWalk, correlationTime);
+}
+
+void ScalarSensor::SetChannelBias(size_t channel, Scalar initialStdDev, Scalar randomWalk, Scalar correlationTime)
+{
+    if(channel >= channels_.size())
+        return;
+    channels_[channel].biasStdDev = btMax(initialStdDev, Scalar(0));
+    channels_[channel].biasWalk = btMax(randomWalk, Scalar(0));
+    channels_[channel].biasCorrelationTime = btMax(correlationTime, Scalar(0));
+    channels_[channel].bias = channels_[channel].biasStdDev > Scalar(0) ?
+        std::normal_distribution<Scalar>(Scalar(0), channels_[channel].biasStdDev)(randomGenerator) : Scalar(0);
+}
+
+void ScalarSensor::SetResolution(QuantityType type, Scalar resolution)
+{
+    for(size_t i=0; i<channels_.size(); ++i)
+        if(channels_[i].type == type)
+            SetChannelResolution(i, resolution);
+}
+
+void ScalarSensor::SetChannelResolution(size_t channel, Scalar resolution)
+{
+    if(channel < channels_.size())
+        channels_[channel].resolution = btMax(resolution, Scalar(0));
+}
+
+void ScalarSensor::SetLatency(Scalar latency, Scalar jitterStdDev)
+{
+    latency_ = btMax(latency, Scalar(0));
+    latencyJitter_ = btMax(jitterStdDev, Scalar(0));
+}
+
+void ScalarSensor::SetDropouts(Scalar rate, Scalar meanDuration)
+{
+    dropoutRate_ = btMax(rate, Scalar(0));
+    dropoutDuration_ = btMax(meanDuration, Scalar(0));
+}
+
+Scalar ScalarSensor::GetLatency() const
+{
+    return latency_;
+}
+
+bool ScalarSensor::IsInDropout() const
+{
+    return SimulationApp::GetApp()->GetSimulationManager()->GetSimulationTime() < dropoutEnd_;
 }
 
 const Sample& ScalarSensor::GetLastSample() const
@@ -87,10 +142,88 @@ SensorChannel ScalarSensor::GetSensorChannelDescription(size_t channel) const
 void ScalarSensor::Reset()
 {
     ClearHistory();
+    pending_.clear();
+    dropoutEnd_ = Scalar(-1);
+    lastSampleTime_ = Scalar(-1);
+    for(size_t i=0; i<channels_.size(); ++i) //New constant part of the bias (turn-on bias)
+        channels_[i].bias = channels_[i].biasStdDev > Scalar(0) ?
+            std::normal_distribution<Scalar>(Scalar(0), channels_[i].biasStdDev)(randomGenerator) : Scalar(0);
+    immediate_ = true; //The initial measurement is always available
     Sensor::Reset();
+    immediate_ = false;
 }
 
 void ScalarSensor::AddSampleToHistory(std::unique_ptr<Sample> sample)
+{
+    Scalar now = SimulationApp::GetApp()->GetSimulationManager()->GetSimulationTime();
+    Scalar dt = lastSampleTime_ >= Scalar(0) ? btMax(now - lastSampleTime_, Scalar(0)) : Scalar(0);
+    lastSampleTime_ = now;
+
+    for(size_t i=0; i<sample->GetNumOfDimensions(); ++i)
+    {
+        Scalar* data = sample->GetDataPointer();
+        SensorChannel& ch = channels_[i];
+
+        //Update the varying part of the bias (random walk or first-order Gauss-Markov process)
+        if(ch.biasWalk > Scalar(0) && dt > Scalar(0))
+        {
+            if(ch.biasCorrelationTime > Scalar(0))
+                ch.bias *= btExp(-dt/ch.biasCorrelationTime);
+            ch.bias += std::normal_distribution<Scalar>(Scalar(0), ch.biasWalk * btSqrt(dt))(randomGenerator);
+        }
+        
+        //Add bias and noise
+        if(data[i] < ch.rangeMax && data[i] > ch.rangeMin)
+        {
+            data[i] += ch.bias;
+            if(ch.stdDev > Scalar(0))
+                data[i] += ch.noise(randomGenerator);
+        }
+    
+        //Limit readings
+        if(data[i] > ch.rangeMax)
+            data[i] = ch.rangeMax;
+        else if(data[i] < ch.rangeMin)
+            data[i] = ch.rangeMin;
+
+        //Quantize
+        if(ch.resolution > Scalar(0))
+            data[i] = std::round(data[i]/ch.resolution) * ch.resolution;
+    }
+
+    if(immediate_)
+    {
+        DeliverSample(std::move(sample));
+        return;
+    }
+
+    //Dropouts: the measurement is lost
+    if(dropoutRate_ > Scalar(0))
+    {
+        if(now >= dropoutEnd_ && dt > Scalar(0)
+           && std::uniform_real_distribution<Scalar>(Scalar(0), Scalar(1))(randomGenerator) < Scalar(1) - btExp(-dropoutRate_ * dt))
+            dropoutEnd_ = now + (dropoutDuration_ > Scalar(0) ? 
+                std::exponential_distribution<Scalar>(Scalar(1)/dropoutDuration_)(randomGenerator) : Scalar(0)) + Scalar(1e-9);
+        if(now < dropoutEnd_)
+            return;
+    }
+    
+    //Latency: the measurement becomes available later
+    if(latency_ > Scalar(0) || latencyJitter_ > Scalar(0))
+    {
+        Scalar delay = latency_;
+        if(latencyJitter_ > Scalar(0))
+            delay = btMax(delay + std::normal_distribution<Scalar>(Scalar(0), latencyJitter_)(randomGenerator), Scalar(0));
+        Scalar release = now + delay;
+        if(!pending_.empty()) //Measurements become available in order
+            release = btMax(release, pending_.back().first);
+        pending_.emplace_back(release, std::move(sample));
+    }
+    else
+        DeliverSample(std::move(sample));
+}
+
+void ScalarSensor::DeliverSample(std::unique_ptr<Sample> sample)
 {
     if(historyLen_ < 0 && history_.size() > 0) //No history
     {
@@ -104,24 +237,25 @@ void ScalarSensor::AddSampleToHistory(std::unique_ptr<Sample> sample)
     
     sample->SetId(sampleCount_);
     ++sampleCount_;
-    
-    for(size_t i=0; i<sample->GetNumOfDimensions(); ++i)
-    {
-        Scalar* data = sample->GetDataPointer();
-        
-        //Add noise
-        if(channels_[i].stdDev > Scalar(0) && data[i] < channels_[i].rangeMax && data[i] > channels_[i].rangeMin)
-            data[i] += channels_[i].noise(randomGenerator);
-    
-        //Limit readings
-        if(data[i] > channels_[i].rangeMax)
-            data[i] = channels_[i].rangeMax;
-        else if(data[i] < channels_[i].rangeMin)
-            data[i] = channels_[i].rangeMin;
-    }
-    
-    //Add to history
     history_.push_back(std::move(sample));
+    delivered_ = true;
+}
+
+bool ScalarSensor::PostUpdate(Scalar dt, bool measured)
+{
+    //Release the measurements that became available (compared with half a step of margin to avoid rounding problems)
+    if(!pending_.empty())
+    {
+        Scalar now = SimulationApp::GetApp()->GetSimulationManager()->GetSimulationTime() + Scalar(0.5) * dt;
+        while(!pending_.empty() && pending_.front().first <= now)
+        {
+            DeliverSample(std::move(pending_.front().second));
+            pending_.pop_front();
+        }
+    }
+    bool delivered = delivered_;
+    delivered_ = false;
+    return delivered;
 }
 
 void ScalarSensor::ClearHistory()

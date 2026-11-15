@@ -284,6 +284,7 @@ namespace sf
         bool CopyNode(XMLNode* destParent, const XMLNode* src);
         bool ParseVector(const char* components, Vector3& v);
         bool ParseLumpedHydrodynamics(XMLElement* element, SolidEntity* solid);
+        bool ParseSensorErrors(XMLElement* element, Sensor* sensor, const std::string& sensorName);
         bool ParseTransform(XMLElement* element, Transform& T);
         bool ParseColor(XMLElement* element, Color& c);
         bool ParseColorMap(XMLElement* element, ColorMap& cm);

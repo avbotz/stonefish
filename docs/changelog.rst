@@ -69,6 +69,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - *In-scattering of the sun light is no longer multiplied by 10 (the in-scattering of the diffuse light replaces it)*
 - Added exposure compensation of the color camera to the parser (``exposure_compensation``)
 - Fixed the index count of the drawn meshes (four times too many indices were drawn, read beyond the index buffers)
+- Added error models common to all scalar sensors: latency with jitter, random dropouts, bias (turn-on bias, random walk or first-order Gauss-Markov process) and resolution (``latency``, ``dropouts``, ``bias``, ``resolution``), with parser support
 - Added pausing of the simulation and stepping of a paused simulation by a requested number of steps, as fast as possible (``SimulationManager::SetPaused()``, ``RequestSteps()``)
 - Added a seed for all random number generators of the library (``SimulationManager::SetRandomSeed()``), to make the noise of sensors and communication devices repeatable
 - Added lock-stepped rendering of the vision sensors (``GraphicalSimulationApp::SetLockStep()``): the simulation waits for the renderer, so that each frame shows the state of the simulation at the step in which it was due and no frame is skipped, independently of the speed of the computer

@@ -60,13 +60,19 @@ namespace sf
         std::normal_distribution<Scalar> noise;
         Scalar rangeMin;
         Scalar rangeMax;
+        Scalar biasStdDev; //Standard deviation of the constant bias, drawn when the sensor is reset
+        Scalar biasWalk; //Intensity of the random walk of the bias [unit s^-1/2]
+        Scalar biasCorrelationTime; //Correlation time of the varying bias [s] (0 for a pure random walk)
+        Scalar bias; //Current bias
+        Scalar resolution; //Quantization step of the measurement (0 for no quantization)
         
         //! A constructor.
         /*!
          \param name_ a name for the channel
          \param type_ a type of quantity represented by channel data
          */
-        SensorChannel(std::string_view name_, QuantityType type_) : name(name_), type(type_), stdDev(0), rangeMin(-BT_LARGE_FLOAT), rangeMax(BT_LARGE_FLOAT) {}
+        SensorChannel(std::string_view name_, QuantityType type_) : name(name_), type(type_), stdDev(0), rangeMin(-BT_LARGE_FLOAT), rangeMax(BT_LARGE_FLOAT),
+            biasStdDev(0), biasWalk(0), biasCorrelationTime(0), bias(0), resolution(0) {}
         
         //! A method used to set standard deviation of the measurement
         /*!
@@ -142,17 +148,84 @@ namespace sf
          */
         SensorChannel GetSensorChannelDescription(size_t channel) const;
         
+        //! A method used to define the bias of all channels measuring a quantity of a specified type.
+        /*!
+         The bias is a sum of a constant part, drawn from a normal distribution when the sensor is reset (turn-on bias),
+         and a part that varies in time: a random walk or, if a correlation time is defined, a first-order Gauss-Markov process.
+         \param type the type of quantity measured by the channels
+         \param initialStdDev the standard deviation of the constant part of the bias
+         \param randomWalk the intensity of the noise driving the varying part of the bias [unit s^-1/2]
+         \param correlationTime the correlation time of the varying part of the bias [s] (0 for a pure random walk)
+         */
+        void SetBias(QuantityType type, Scalar initialStdDev, Scalar randomWalk = Scalar(0), Scalar correlationTime = Scalar(0));
+
+        //! A method used to define the bias of one channel (see SetBias()).
+        /*!
+         \param channel the index of the channel
+         \param initialStdDev the standard deviation of the constant part of the bias
+         \param randomWalk the intensity of the noise driving the varying part of the bias [unit s^-1/2]
+         \param correlationTime the correlation time of the varying part of the bias [s] (0 for a pure random walk)
+         */
+        void SetChannelBias(size_t channel, Scalar initialStdDev, Scalar randomWalk = Scalar(0), Scalar correlationTime = Scalar(0));
+
+        //! A method used to define the resolution (quantization step) of all channels measuring a quantity of a specified type.
+        /*!
+         \param type the type of quantity measured by the channels
+         \param resolution the quantization step of the measurement (0 for no quantization)
+         */
+        void SetResolution(QuantityType type, Scalar resolution);
+
+        //! A method used to define the resolution (quantization step) of one channel.
+        /*!
+         \param channel the index of the channel
+         \param resolution the quantization step of the measurement (0 for no quantization)
+         */
+        void SetChannelResolution(size_t channel, Scalar resolution);
+
+        //! A method used to define the latency of the sensor: the time between a measurement and the moment it becomes available.
+        //! The timestamp of a sample remains the time of the measurement.
+        /*!
+         \param latency the mean latency [s]
+         \param jitterStdDev the standard deviation of the latency [s]
+         */
+        void SetLatency(Scalar latency, Scalar jitterStdDev = Scalar(0));
+
+        //! A method used to define the dropouts of the sensor: periods of time, starting at random, in which no measurements are available.
+        /*!
+         \param rate the mean number of dropouts per second [s^-1] (0 to disable)
+         \param meanDuration the mean duration of a dropout [s] (exponential distribution)
+         */
+        void SetDropouts(Scalar rate, Scalar meanDuration);
+
+        //! A method returning the mean latency of the sensor [s].
+        Scalar GetLatency() const;
+
+        //! A method informing if the sensor is in a dropout (no measurements available).
+        bool IsInDropout() const;
+
         //! A method returning the type of scalar sensor.
         virtual ScalarSensorType GetScalarSensorType() const = 0;
         
     protected:
         void AddSampleToHistory(std::unique_ptr<Sample> s);
+        bool PostUpdate(Scalar dt, bool measured) override;
         std::deque<std::unique_ptr<Sample>> history_;
         std::vector<SensorChannel> channels_;
         size_t sampleCount_;
         
     private:
+        void DeliverSample(std::unique_ptr<Sample> s);
+
         long int historyLen_;
+        Scalar latency_;
+        Scalar latencyJitter_;
+        Scalar dropoutRate_;
+        Scalar dropoutDuration_;
+        Scalar dropoutEnd_; //Simulation time at which the current dropout ends
+        Scalar lastSampleTime_; //Simulation time of the last measurement
+        bool immediate_; //Samples are delivered immediately (reset of the sensor)
+        bool delivered_; //A sample became available in the current update
+        std::deque<std::pair<Scalar, std::unique_ptr<Sample>>> pending_; //Samples that are not available yet with their release times
     };
 }
 

@@ -46,6 +46,41 @@ Optionally, the user can specify a mesh file, which is used to render a visualis
 
     In the following sections, description of each specific sensor implementation is accompanied with an example of sensor instantiation through the XML syntax and the C++ code. It is assumed that the XML snippets are located inside the definition of a robot. In case of C++ code, it is assumed that an object ``sf::Robot* robot = new sf::Robot(...);`` was created before the sensor definition. 
 
+Measurement errors
+==================
+
+Besides the white noise defined separately for each type of sensor, all sensors that return scalar measurements (the joint and the link sensors) share a set of optional error models, representing the behaviour of real devices that matters most for state estimation and control:
+
+1) **Latency** - a measurement becomes available some time after it was taken. The timestamp of the measurement remains the time when it was taken. An optional ``jitter`` is the standard deviation of the latency.
+
+2) **Dropouts** - periods of time, starting at random, in which the sensor delivers no measurements. They are defined by the mean number of dropouts per second (``rate``) and the mean ``duration`` of a dropout (exponential distribution).
+
+3) **Bias** - a sum of a constant offset, drawn from a normal distribution with the standard deviation ``initial`` every time the sensor is reset (turn-on bias), and an offset that changes slowly: a random walk driven by a white noise of intensity ``random_walk`` [unit s\ :sup:`-1/2`], or a first-order Gauss-Markov process if a ``correlation_time`` [s] is defined.
+
+4) **Resolution** - the measurement is rounded to a multiple of the defined ``value`` (quantization).
+
+The bias and the resolution are defined for all channels of the sensor that measure a ``quantity`` of the same type (``length``, ``angle``, ``velocity``, ``angular_velocity``, ``acceleration``, ``force``, ``torque``, ``current``, ``pressure`` or ``unitless``), or for a single ``channel`` selected by its index. These elements can be repeated.
+
+.. code-block:: xml
+    
+    <sensor name="IMU" rate="50.0" type="imu">
+       <!-- IMU definitions here -->
+       <latency value="0.02" jitter="0.002"/>
+       <dropouts rate="0.01" duration="0.5"/>
+       <bias quantity="angular_velocity" initial="0.002" random_walk="0.00002" correlation_time="300.0"/>
+       <bias channel="2" random_walk="0.0001"/> <!-- yaw angle -->
+       <resolution quantity="acceleration" value="0.001"/>
+    </sensor>
+
+.. code-block:: cpp
+
+    std::unique_ptr<sf::IMU> imu = std::make_unique<sf::IMU>(...);
+    imu->SetLatency(0.02, 0.002);
+    imu->SetDropouts(0.01, 0.5);
+    imu->SetBias(sf::QuantityType::ANGULAR_VELOCITY, 0.002, 0.00002, 300.0);
+    imu->SetChannelBias(2, 0.0, 0.0001);
+    imu->SetResolution(sf::QuantityType::ACCELERATION, 0.001);
+
 Plugins
 =======
 

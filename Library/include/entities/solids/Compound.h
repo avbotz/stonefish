@@ -94,6 +94,14 @@ namespace sf
          \param addedInertia the added moments of inertia about the axes of the body origin frame (negative components are not changed) [kgm^2]
          */
         void SetAddedMass(const Vector3& addedMass, const Vector3& addedInertia) override;
+
+        //! A method used to set arbitrary physical properties of the whole body, overriding the ones computed from its parts.
+        /*!
+         \param mass a new mass of the body
+         \param inertia a vector of new inertia moments of the body (without the added inertia)
+         \param CG a transformation between the body origin frame and the new CG frame
+         */
+        void SetArbitraryPhysicalProperties(Scalar mass, const Vector3& inertia, const Transform& CG) override;
         
         //! A method returning the inertia or the sum of inertia and added mass (depending on type of body).
         Vector3 GetAugmentedInertia() const;

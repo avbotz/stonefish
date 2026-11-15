@@ -23,6 +23,7 @@
 //  Copyright (c) 2019-2026 Patryk Cieslak. All rights reserved.
 //
 
+#include <array>
 #include "core/ScenarioParser.h"
 #include "core/DeviceFactory.h"
 #include "core/SimulationManager.h"
@@ -1894,7 +1895,31 @@ std::unique_ptr<SolidEntity> ScenarioParser::ParseSolid(XMLElement* element, std
             item = item->NextSiblingElement("internal_part");
         }
 
-        //Added mass of the whole body (e.g. identified experimentally), overriding the sum of the parts
+        //Dynamic parameters of the whole body (e.g. identified experimentally), overriding the ones computed from the parts
+        {
+            Scalar mass(-1);
+            Scalar ix, iy, iz;
+            const char* inertia = nullptr;
+            Vector3 I = V0();
+            Transform cg;
+            if((item = element->FirstChildElement("mass")) != nullptr)
+                item->QueryAttribute("value", &mass);
+            if((item = element->FirstChildElement("inertia")) != nullptr 
+                && item->QueryStringAttribute("xyz", &inertia) == XML_SUCCESS 
+                && sscanf(inertia, "%lf %lf %lf", &ix, &iy, &iz) == 3)
+                I = Vector3(ix, iy, iz);
+            bool cgok = (item = element->FirstChildElement("cg")) != nullptr && ParseTransform(item, cg);
+            
+            if(mass > Scalar(0) || !btFuzzyZero(I.length2()) || cgok)
+            {
+                Scalar newMass = mass > Scalar(0) ? mass : comp->GetMass();
+                Vector3 newI = !btFuzzyZero(I.length2()) ? I : comp->GetInertia();
+                Transform newCg = cgok ? cg : comp->GetCG2OTransform().inverse();
+                comp->SetArbitraryPhysicalProperties(newMass, newI, newCg);
+            }
+        }
+
+        //Hydrodynamics of the whole body (e.g. identified experimentally), overriding the sum of the parts
         if((item = element->FirstChildElement("hydrodynamics")) != nullptr)
         {
             const char* xyz = nullptr;
@@ -1905,6 +1930,11 @@ std::unique_ptr<SolidEntity> ScenarioParser::ParseSolid(XMLElement* element, std
             if(item->QueryStringAttribute("added_inertia", &xyz) == XML_SUCCESS)
                 ParseVector(xyz, aI);
             comp->SetAddedMass(aM, aI);
+            if(!ParseLumpedHydrodynamics(item, comp.get()))
+            {
+                log.Print(MessageType::ERROR, "Hydrodynamics of rigid body '%s' not properly defined!", solidName.c_str());
+                return nullptr;
+            }
         }
         
         solid = std::move(comp);
@@ -1924,6 +1954,7 @@ std::unique_ptr<SolidEntity> ScenarioParser::ParseSolid(XMLElement* element, std
         Vector3 Cd(-1,-1,-1);    
         Vector3 aM(-1,-1,-1);
         Vector3 aI(-1,-1,-1);
+        XMLElement* hydro = nullptr;
         bool cgok;
         unsigned int uvMode = 0;
         float uvScale = 1.f;
@@ -1961,6 +1992,7 @@ std::unique_ptr<SolidEntity> ScenarioParser::ParseSolid(XMLElement* element, std
         //Hydrodynamic parameters
         if((item = element->FirstChildElement("hydrodynamics")) != nullptr)
         {   
+            hydro = item;
             const char* xyz = nullptr;
             if(item->QueryStringAttribute("viscous_drag", &xyz) == XML_SUCCESS)
                 ParseVector(xyz, Cf);
@@ -2135,6 +2167,11 @@ std::unique_ptr<SolidEntity> ScenarioParser::ParseSolid(XMLElement* element, std
         }
         solid->SetHydrodynamicCoefficients(Cd, Cf);
         solid->SetAddedMass(aM, aI);
+        if(hydro != nullptr && !ParseLumpedHydrodynamics(hydro, solid.get()))
+        {
+            log.Print(MessageType::ERROR, "Hydrodynamics of rigid body '%s' not properly defined!", solidName.c_str());
+            return nullptr;
+        }
     }
 
     //Contact properties (soft contact)
@@ -3235,6 +3272,50 @@ bool ScenarioParser::ParseVector(const char* components, Vector3& v)
     v.setX(x);
     v.setY(y);
     v.setZ(z);
+    return true;
+}
+
+bool ScenarioParser::ParseLumpedHydrodynamics(XMLElement* element, SolidEntity* solid)
+{
+    //Damping defined by lumped coefficients (X Y Z K M N), replacing the drag computed from the geometry
+    const char* str = nullptr;
+    std::array<Scalar, 6> Dl, Dq;
+    Dl.fill(Scalar(0));
+    Dq.fill(Scalar(0));
+    bool lumped = false;
+    if(element->QueryStringAttribute("linear_damping", &str) == XML_SUCCESS)
+    {
+        if(sscanf(str, "%lf %lf %lf %lf %lf %lf", &Dl[0], &Dl[1], &Dl[2], &Dl[3], &Dl[4], &Dl[5]) != 6)
+            return false;
+        lumped = true;
+    }
+    if(element->QueryStringAttribute("quadratic_damping", &str) == XML_SUCCESS)
+    {
+        if(sscanf(str, "%lf %lf %lf %lf %lf %lf", &Dq[0], &Dq[1], &Dq[2], &Dq[3], &Dq[4], &Dq[5]) != 6)
+            return false;
+        lumped = true;
+    }
+    for(size_t i=0; i<6; ++i)
+        if(Dl[i] < Scalar(0) || Dq[i] < Scalar(0))
+            return false;
+    if(lumped)
+        solid->SetDampingCoefficients(Dl, Dq);
+
+    //Displaced volume and center of buoyancy, replacing the ones computed from the geometry
+    Scalar volume(-1);
+    Vector3 cb = V0();
+    bool cbok = false;
+    if(element->QueryAttribute("displaced_volume", &volume) == XML_SUCCESS && volume <= Scalar(0))
+        return false;
+    if(element->QueryStringAttribute("center_of_buoyancy", &str) == XML_SUCCESS)
+    {
+        if(!ParseVector(str, cb))
+            return false;
+        cbok = true;
+    }
+    if(volume > Scalar(0) || cbok)
+        solid->SetDisplacedVolume(volume, cb, cbok);
+
     return true;
 }
 

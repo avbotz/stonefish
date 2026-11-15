@@ -77,6 +77,11 @@ SolidEntity::SolidEntity(std::string_view uniqueName, PhysicsSettings phy, std::
     fdApproxParams_ = std::vector<Scalar>(0);
     fdCd_ = Vector3(-1.0, -1.0, -1.0);
     fdCf_ = Vector3(-1.0, -1.0, -1.0);
+    fdLumped_ = false;
+    fdDl_.fill(Scalar(0));
+    fdDq_.fill(Scalar(0));
+    buoyancyScale_ = Scalar(1);
+    cbShift_ = V0();
     T_CG2H_ = Transform::getIdentity();
     
     //Set vectors to zero
@@ -153,6 +158,7 @@ void SolidEntity::SetArbitraryPhysicalProperties(Scalar mass, const Vector3& ine
     T_CG2G_ = T_CG2O_ * T_O2G_;
     T_CG2H_ = T_CG_old_new.inverse() * T_CG2H_;
     P_CB_ = T_CG_old_new.inverse() * P_CB_;
+    cbShift_ = T_CG_old_new.getBasis().inverse() * cbShift_;
 
     //Added mass and added inertia are defined in the CG frame, which may have been rotated
     Matrix3 R = T_CG_old_new.getBasis();
@@ -220,6 +226,50 @@ void SolidEntity::SetHydrodynamicCoefficients(const Vector3& Cd, const Vector3& 
         fdCd_ = Cd;
     if(Cf.getX() >= Scalar(0) && Cf.getY() >= Scalar(0) && Cf.getZ() >= Scalar(0))
         fdCf_ = Cf;
+}
+
+void SolidEntity::SetDampingCoefficients(const std::array<Scalar, 6>& linear, const std::array<Scalar, 6>& quadratic)
+{
+    for(size_t i=0; i<6; ++i)
+    {
+        fdDl_[i] = btMax(linear[i], Scalar(0));
+        fdDq_[i] = btMax(quadratic[i], Scalar(0));
+    }
+    fdLumped_ = true;
+}
+
+bool SolidEntity::HasDampingCoefficients() const
+{
+    return fdLumped_;
+}
+
+void SolidEntity::GetDampingCoefficients(std::array<Scalar, 6>& linear, std::array<Scalar, 6>& quadratic) const
+{
+    linear = fdDl_;
+    quadratic = fdDq_;
+}
+
+void SolidEntity::SetDisplacedVolume(Scalar volume, const Vector3& cb, bool overrideCb)
+{
+    if(rigidBody_ != nullptr || multibodyCollider_ != nullptr)
+    {
+        cWarning("Physical properties of bodies cannot be changed after adding to simulation!");
+        return;
+    }
+
+    if(volume > Scalar(0) && volume_ > Scalar(0))
+    {
+        //Buoyancy of a body crossing the surface is integrated over the geometry, so it is scaled to the new volume
+        buoyancyScale_ *= volume/volume_;
+        volume_ = volume;
+    }
+
+    if(overrideCb)
+    {
+        Vector3 newCb = T_CG2O_ * cb;
+        cbShift_ += newCb - P_CB_;
+        P_CB_ = newCb;
+    }
 }
 
 int SolidEntity::GetPhysicalObject() const
@@ -1976,7 +2026,7 @@ void SolidEntity::ComputeHydrodynamicForces(HydrodynamicsSettings settings, Ocea
             Tb_ = (GetCgTransform() * P_CB_ - GetCgTransform().getOrigin()).cross(Fb_);
         }
         
-        if(settings.dampingForces)
+        if(settings.dampingForces && !fdLumped_)
             ComputeHydrodynamicForcesSubmerged(GetPhysicsMesh(), ocn, GetCgTransform(), GetCTransform(), v, omega, Fdq_, Tdq_, Fdf_, Tdf_);
 
         Swet_ = surface_;
@@ -1985,18 +2035,50 @@ void SolidEntity::ComputeHydrodynamicForces(HydrodynamicsSettings settings, Ocea
     else //CROSSING_FLUID_SURFACE
     {
         if(!IsBuoyant()) settings.reallisticBuoyancy = false;
-        ComputeHydrodynamicForcesSurface(settings, GetPhysicsMesh(), ocn, GetCgTransform(), GetCTransform(), v, omega, Fb_, Tb_, Fdq_, Tdq_, Fdf_, Tdf_, Swet_, Vsub_, submerged_);
-        Scalar shellRatio = GetShellBuoyancyRatio();
-        Fb_ *= shellRatio;
-        Tb_ *= shellRatio;
-        Vsub_ *= shellRatio;
+        HydrodynamicsSettings geomSettings = settings;
+        if(fdLumped_) geomSettings.dampingForces = false; //Only buoyancy is computed from the geometry
+        ComputeHydrodynamicForcesSurface(geomSettings, GetPhysicsMesh(), ocn, GetCgTransform(), GetCTransform(), v, omega, Fb_, Tb_, Fdq_, Tdq_, Fdf_, Tdf_, Swet_, Vsub_, submerged_);
+        Scalar ratio = GetShellBuoyancyRatio() * buoyancyScale_;
+        Fb_ *= ratio;
+        Tb_ *= ratio;
+        Vsub_ *= ratio;
+        Tb_ += (GetCgTransform().getBasis() * cbShift_).cross(Fb_); //Center of buoyancy defined by the user
     }
     
     if(settings.dampingForces)
     {
-        Scalar speed = (ocn->GetFluidVelocity(GetCgTransform().getOrigin()) - v).length();
-        CorrectHydrodynamicForces(ocn, Fdq_, Tdq_, Fdf_, Tdf_, fdCd_, fdCf_, GetOTransform(), SkinFrictionCoefficient(ocn, speed, GetCharacteristicLength()));
+        if(fdLumped_)
+            ComputeLumpedDamping(ocn, volume_ > Scalar(0) ? btClamped(Vsub_/volume_, Scalar(0), Scalar(1)) : Scalar(1));
+        else
+        {
+            Scalar speed = (ocn->GetFluidVelocity(GetCgTransform().getOrigin()) - v).length();
+            CorrectHydrodynamicForces(ocn, Fdq_, Tdq_, Fdf_, Tdf_, fdCd_, fdCf_, GetOTransform(), SkinFrictionCoefficient(ocn, speed, GetCharacteristicLength()));
+        }
     }
+}
+
+void SolidEntity::ComputeLumpedDamping(Ocean* ocn, Scalar submergedRatio)
+{
+    //Damping defined by lumped coefficients, in the body origin frame (T.I. Fossen, Handbook of Marine Craft
+    //Hydrodynamics and Motion Control, 2011, Sec. 6.4): linear (viscous) part stored as the skin friction
+    //and the quadratic part as the form drag. The damping is scaled with the submerged part of the body.
+    Transform T_O = GetOTransform();
+    Matrix3 R = T_O.getBasis();
+    Matrix3 Rt = R.transpose();
+    Vector3 r = T_O.getOrigin() - GetCgTransform().getOrigin(); //From CG to the origin (world frame)
+    Vector3 v = Rt * (GetLinearVelocityInLocalPoint(r) - ocn->GetFluidVelocity(T_O.getOrigin())); //Relative to liquid
+    Vector3 omega = Rt * GetAngularVelocity();
+
+    Vector3 Fl(-fdDl_[0] * v.x(), -fdDl_[1] * v.y(), -fdDl_[2] * v.z());
+    Vector3 Tl(-fdDl_[3] * omega.x(), -fdDl_[4] * omega.y(), -fdDl_[5] * omega.z());
+    Vector3 Fq(-fdDq_[0] * btFabs(v.x()) * v.x(), -fdDq_[1] * btFabs(v.y()) * v.y(), -fdDq_[2] * btFabs(v.z()) * v.z());
+    Vector3 Tq(-fdDq_[3] * btFabs(omega.x()) * omega.x(), -fdDq_[4] * btFabs(omega.y()) * omega.y(), -fdDq_[5] * btFabs(omega.z()) * omega.z());
+
+    //To the world frame, with the torque about the CG
+    Fdf_ = R * Fl * submergedRatio;
+    Tdf_ = R * Tl * submergedRatio + r.cross(Fdf_);
+    Fdq_ = R * Fq * submergedRatio;
+    Tdq_ = R * Tq * submergedRatio + r.cross(Fdq_);
 }
 
 void SolidEntity::ComputeAerodynamicForces(Atmosphere* atm)

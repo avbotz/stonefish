@@ -67,6 +67,18 @@ void Compound::SetAddedMass(const Vector3& addedMass, const Vector3& addedInerti
     Ipri_ += aI_ - aIold; //Principal moments of the compound include the added inertia
 }
         
+void Compound::SetArbitraryPhysicalProperties(Scalar mass, const Vector3& inertia, const Transform& CG)
+{
+    if(rigidBody_ != nullptr || multibodyCollider_ != nullptr)
+    {
+        cWarning("Physical properties of bodies cannot be changed after adding to simulation!");
+        return;
+    }
+    
+    SolidEntity::SetArbitraryPhysicalProperties(mass, inertia, CG);
+    Ipri_ += aI_; //Principal moments of the compound include the added inertia
+}
+
 Vector3 Compound::GetAugmentedInertia() const
 {
     return Ipri_;
@@ -309,7 +321,11 @@ void Compound::ComputeHydrodynamicForces(HydrodynamicsSettings settings, Ocean* 
             Tb_ = (GetCgTransform() * P_CB_ - GetCgTransform().getOrigin()).cross(Fb_);
         }
         
-        if(settings.dampingForces)
+        if(settings.dampingForces && fdLumped_)
+        {
+            ComputeLumpedDamping(ocn, Scalar(1));
+        }
+        else if(settings.dampingForces)
         {
             //Set zero
             Fdq_.setZero();
@@ -399,6 +415,7 @@ void Compound::ComputeHydrodynamicForces(HydrodynamicsSettings settings, Ocean* 
                 Transform T_O_part = GetOTransform() * parts_[i].origin;
                 HydrodynamicsSettings pSettings = settings;
                 pSettings.reallisticBuoyancy &= parts_[i].solid->IsBuoyant();
+                if(fdLumped_) pSettings.dampingForces = false; //Only buoyancy is computed from the geometry
 
                 Scalar shellRatio = parts_[i].solid->GetShellBuoyancyRatio();
 
@@ -432,6 +449,18 @@ void Compound::ComputeHydrodynamicForces(HydrodynamicsSettings settings, Ocean* 
                     Vsub_ += Vsubp;
                 }
             }
+
+            if(settings.reallisticBuoyancy)
+            {
+                //Displaced volume and center of buoyancy defined by the user
+                Fb_ *= buoyancyScale_;
+                Tb_ *= buoyancyScale_;
+                Tb_ += (GetCgTransform().getBasis() * cbShift_).cross(Fb_);
+            }
+            Vsub_ *= buoyancyScale_;
+
+            if(settings.dampingForces && fdLumped_)
+                ComputeLumpedDamping(ocn, volume_ > Scalar(0) ? btClamped(Vsub_/volume_, Scalar(0), Scalar(1)) : Scalar(1));
         }
     }
 }

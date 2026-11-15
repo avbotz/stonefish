@@ -29,6 +29,7 @@
 #include "BulletDynamics/Featherstone/btMultiBodyLinkCollider.h"
 #include "core/MaterialManager.h"
 #include "entities/MovingEntity.h"
+#include <array>
 #include "graphics/OpenGLDataStructs.h"
 
 namespace sf
@@ -132,6 +133,33 @@ namespace sf
          \param addedInertia the added moments of inertia about the axes of the body origin frame (negative components are not changed) [kgm^2]
          */
         virtual void SetAddedMass(const Vector3& addedMass, const Vector3& addedInertia);
+
+        //! A method used to define the hydrodynamic damping of the body by lumped coefficients (e.g. identified experimentally), which replaces the drag computed from the geometry.
+        /*!
+         The damping is computed in the body origin frame, from the velocity of the origin relative to the liquid:
+         F = -(Dl + Dq |v|) v and T = -(Dl + Dq |omega|) omega, for each axis separately. The force acts at the origin.
+         \param linear the linear damping coefficients along (X,Y,Z) [N s m^-1] and about (K,M,N) [N m s rad^-1] the axes of the body origin frame
+         \param quadratic the quadratic damping coefficients along (X,Y,Z) [N s^2 m^-2] and about (K,M,N) [N m s^2 rad^-2] the axes of the body origin frame
+         */
+        void SetDampingCoefficients(const std::array<Scalar, 6>& linear, const std::array<Scalar, 6>& quadratic);
+
+        //! A method informing if the hydrodynamic damping of the body is defined by lumped coefficients.
+        bool HasDampingCoefficients() const;
+
+        //! A method returning the lumped hydrodynamic damping coefficients.
+        /*!
+         \param linear the linear damping coefficients (X,Y,Z,K,M,N)
+         \param quadratic the quadratic damping coefficients (X,Y,Z,K,M,N)
+         */
+        void GetDampingCoefficients(std::array<Scalar, 6>& linear, std::array<Scalar, 6>& quadratic) const;
+
+        //! A method used to override the volume of liquid displaced by the body and its center of buoyancy (e.g. identified experimentally).
+        /*!
+         \param volume the displaced volume of the fully submerged body (not changed if not positive) [m^3]
+         \param cb the position of the center of buoyancy in the body origin frame [m]
+         \param overrideCb a flag specifying if the center of buoyancy should be changed
+         */
+        void SetDisplacedVolume(Scalar volume, const Vector3& cb, bool overrideCb = true);
 
         //! A method returning the ratio of the liquid volume displaced by a (flooded) shell body to the volume enclosed by its surface.
         Scalar GetShellBuoyancyRatio() const;
@@ -422,6 +450,7 @@ namespace sf
         void ComputeCylindricalApprox();
         void ComputeEllipsoidalApprox();
         
+        void ComputeLumpedDamping(Ocean* ocn, Scalar submergedRatio);
         static void EllipsoidLambCoefficients(Scalar a, Scalar b, Scalar c, Scalar& alpha0, Scalar& beta0, Scalar& gamma0);
         static void EllipsoidAddedMass(Scalar a, Scalar b, Scalar c, Scalar rho, Vector3& addedMass, Vector3& addedInertia);
         virtual void BuildRigidBody(btDynamicsWorld* world);
@@ -458,6 +487,11 @@ namespace sf
         std::vector<Scalar> fdApproxParams_;
         Vector3 fdCd_;
         Vector3 fdCf_;
+        bool fdLumped_; //Damping defined by lumped coefficients
+        std::array<Scalar, 6> fdDl_; //Lumped linear damping coefficients (body origin frame)
+        std::array<Scalar, 6> fdDq_; //Lumped quadratic damping coefficients (body origin frame)
+        Scalar buoyancyScale_; //Ratio of the displaced volume defined by the user to the one computed from the geometry
+        Vector3 cbShift_; //Shift of the center of buoyancy defined by the user from the one computed from the geometry (CG frame)
         Transform T_CG2H_; //Transform between CG and hydrodynamic proxy frame
         
         PhysicsSettings phy_;

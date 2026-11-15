@@ -141,6 +141,42 @@ It is possible to override some automatically estimated hydrodynamic coeffcients
 
 The ``hydrodynamics`` element can also be placed directly in the definition of a compound body (and a robot link of type ``compound``), to replace the added mass of the whole body, which is otherwise computed as the sum of the added mass of its external parts.
 
+Defining hydrodynamics by lumped coefficients
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The hydrodynamics of a real vehicle is usually identified experimentally, as a set of lumped coefficients of a manoeuvring model. Such a model can be used directly, instead of the forces computed from the geometry of the body. The ``linear_damping`` and ``quadratic_damping`` attributes define the damping coefficients along (first three values) and about (last three values) the axes of the body origin frame. If any of them is defined, the drag is not computed from the geometry any more. The damping force and torque are computed for each axis separately, from the velocity of the body origin relative to the water, :math:`F = -(D_l + D_q |v|) v` and :math:`T = -(D_l + D_q |\omega|) \omega`, and the force acts at the body origin. The units are [Nsm\ :sup:`-1`], [Nmsrad\ :sup:`-1`] for the linear and [Ns\ :sup:`2`\ m\ :sup:`-2`], [Nms\ :sup:`2`\ rad\ :sup:`-2`] for the quadratic coefficients. The ``displaced_volume`` [m\ :sup:`3`] and ``center_of_buoyancy`` (position in the body origin frame [m]) attributes replace the volume and the center of buoyancy computed from the geometry. At the water surface the buoyancy is still computed from the geometry, scaled to the defined volume, and the damping and the added mass are proportional to the submerged part of the body.
+
+.. code-block:: xml
+
+    <dynamic>
+        <!-- all standard definitions -->
+        <hydrodynamics added_mass="6.4 7.1 18.7" added_inertia="0.2 0.2 0.2"
+                       linear_damping="13.7 0.0 33.0 0.0 0.8 0.0" quadratic_damping="141.0 217.0 190.0 1.2 0.5 1.5"
+                       displaced_volume="0.0134" center_of_buoyancy="0.0 0.0 -0.01"/>
+    </dynamic>
+
+.. code-block:: cpp
+
+    std::unique_ptr<sf::SolidEntity> solid = ...
+    solid->SetAddedMass(sf::Vector3(6.4, 7.1, 18.7), sf::Vector3(0.2, 0.2, 0.2));
+    solid->SetDampingCoefficients({13.7, 0.0, 33.0, 0.0, 0.8, 0.0}, {141.0, 217.0, 190.0, 1.2, 0.5, 1.5});
+    solid->SetDisplacedVolume(0.0134, sf::Vector3(0.0, 0.0, -0.01));
+
+For a compound body (and a robot link of type ``compound``) the ``hydrodynamics`` element, as well as the ``mass``, ``inertia`` and ``cg`` elements described above, can be placed directly in the definition of the body, to replace the properties computed from its parts. The moments of inertia defined this way do not include the added inertia. Together they allow for describing a vehicle with the same set of numbers that is used by its model-based controller, while the parts still define its appearance and collisions.
+
+.. code-block:: xml
+
+    <base_link name="Vehicle" type="compound" physics="submerged">
+        <external_part> <!-- ... --> </external_part>
+        <internal_part> <!-- ... --> </internal_part>
+        <mass value="13.5"/>
+        <inertia xyz="0.26 0.23 0.37"/>
+        <cg xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+        <hydrodynamics added_mass="6.4 7.1 18.7" added_inertia="0.2 0.2 0.2"
+                       linear_damping="13.7 0.0 33.0 0.0 0.8 0.0" quadratic_damping="141.0 217.0 190.0 1.2 0.5 1.5"
+                       displaced_volume="0.0134" center_of_buoyancy="0.0 0.0 -0.01"/>
+    </base_link>
+
 Parametric solids
 =================
 

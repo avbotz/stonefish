@@ -84,6 +84,15 @@ namespace sf
         //! A method returning the generated thrust.
         Scalar GetThrust() const;
 
+        //! A method used to set the supply voltage of the thruster (only used by thrust models defined for multiple voltages).
+        /*!
+         \param voltage the supply voltage [V]
+         */
+        void SetSupplyVoltage(Scalar voltage);
+
+        //! A method returning the supply voltage of the thruster [V] (negative if the thrust model does not depend on it).
+        Scalar GetSupplyVoltage() const;
+
         //! A method returning the induced torque.
         Scalar GetTorque() const;
 

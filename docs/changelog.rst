@@ -29,6 +29,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Added reduction of thruster force close to the water surface (partial immersion and ventilation of the propeller)
 - Added optional reaction torque (``torque_ratio``) to the quadratic, deadband and linear interpolation thrust models, including parser support
 - Added optional motor torque limit (``max_torque``) to the mechanical PI rotor dynamics model, including parser support
+- Added optional dependence of the linear interpolation thrust model on the supply voltage of the thruster (``voltage``, ``supply_voltage``, ``Thruster::SetSupplyVoltage()``), including parser support
 - *Fixed thrust of left-hand propellers for the quadratic, deadband and linear interpolation thrust models (forward and reverse characteristics were swapped)*
 - *Fixed numerical instability of the first order, Yoerger, Bessa and mechanical PI rotor dynamics models for large time steps*
 - Fixed limiting of the propeller angular velocity for the rotor dynamics models with torque or voltage input

@@ -116,6 +116,16 @@ Scalar Thruster::GetTorque() const
     return torque_;
 }
 
+void Thruster::SetSupplyVoltage(Scalar voltage)
+{
+    thrustModel_->SetSupplyVoltage(voltage);
+}
+
+Scalar Thruster::GetSupplyVoltage() const
+{
+    return thrustModel_->GetSupplyVoltage();
+}
+
 bool Thruster::IsPropellerRight() const
 {
     return RH_;
@@ -312,6 +322,7 @@ ConstructInfo Thruster::GetConstructInfo()
     node.optional = false;
     node.attributes.insert({"type", {ConstructInfoValueType::STRING, false}});
     node.attributes.insert({"torque_ratio", {ConstructInfoValueType::SCALAR, true}}); // Ratio of the reaction torque to the thrust (not used by the fluid dynamics model)
+    node.attributes.insert({"supply_voltage", {ConstructInfoValueType::SCALAR, true}}); // Initial supply voltage (used by the linear interpolation model defined for multiple voltages)
     
     childNode.optional = true;
     
@@ -335,6 +346,7 @@ ConstructInfo Thruster::GetConstructInfo()
     childNode.attributes.clear();
     childNode.attributes.insert({"value", {ConstructInfoValueType::STRING, false}});
     node.childNodes.insert({"input", childNode});
+    childNode.attributes.insert({"voltage", {ConstructInfoValueType::STRING, true}}); // Supply voltages of the consecutive lists of output values
     node.childNodes.insert({"output", childNode});
 
     info.nodes.insert({"thrust_model", node});
@@ -517,9 +529,25 @@ std::unique_ptr<Thruster> Thruster::Construct(std::string_view uniqueName, Const
         auto input = stringToVector(inputString);
         auto output = stringToVector(outputString);
 
+        // Optional supply voltages: the output then holds one list of values for each of them, one after another
+        std::vector<Scalar> voltages;
+        value = info.nodes.at("thrust_model").childNodes.at("output").attributes.at("voltage");
+        if (value.valid)
+            voltages = stringToVector(std::get<std::string>(value.value));
+
         try
         {
-            thrustModel = std::make_unique<InterpolatedThrust>(input, output);
+            if (voltages.empty())
+                thrustModel = std::make_unique<InterpolatedThrust>(input, output);
+            else
+            {
+                if (input.empty() || output.size() != input.size() * voltages.size())
+                    throw std::runtime_error("Interpolated thrust model: one list of output values must be defined for each supply voltage!");
+                std::vector<std::vector<Scalar>> outputs;
+                for (size_t i = 0; i < voltages.size(); ++i)
+                    outputs.emplace_back(output.begin() + i * input.size(), output.begin() + (i + 1) * input.size());
+                thrustModel = std::make_unique<InterpolatedThrust>(input, outputs, voltages);
+            }
         }
         catch (const std::exception& e)
         {
@@ -542,6 +570,10 @@ std::unique_ptr<Thruster> Thruster::Construct(std::string_view uniqueName, Const
     {
         return nullptr;
     }
+
+    value = info.nodes.at("thrust_model").attributes.at("supply_voltage");
+    if (value.valid)
+        thrustModel->SetSupplyVoltage(std::get<Scalar>(value.value));
 
     value = info.nodes.at("thrust_model").attributes.at("torque_ratio");
     if (value.valid)

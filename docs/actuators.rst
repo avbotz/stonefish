@@ -350,6 +350,16 @@ The parameters of the models describe a right-hand propeller. A left-hand propel
         <output value="-7.0 -1.0 0.0 2.0 10.0"/>
     </thrust_model>
 
+The thrust of a thruster driven by an open-loop speed controller depends on the supply (battery) voltage. To represent it, the tabulated data can be defined for multiple supply voltages. The optional attribute ``voltage`` of the ``output`` element is a space separated list of voltages [V], and the ``value`` attribute then holds one list of thrust values for each of them, one after another. The thrust is linearly interpolated between the lists defined for the two closest voltages, and the supply voltage is limited to the range of the defined ones. The initial supply voltage is defined by the optional attribute ``supply_voltage`` of the ``thrust_model`` element (the lowest defined voltage by default), and it can be changed during the simulation, using the ``SetSupplyVoltage()`` method of the thruster.
+
+.. code-block:: xml
+
+    <thrust_model type="linear_interpolation" supply_voltage="14.8">
+        <input value="-1.0 -0.5 0.0 0.5 1.0"/>
+        <output voltage="12.0 16.0" value="-28.5 -9.2 0.0 11.8 36.4
+                                           -39.9 -14.1 0.0 17.3 51.5"/>
+    </thrust_model>
+
 4. ``fluid_dynamics`` model based on advanced fluid dynamics equations, taking into account incomming fluid velocity
   - ``thrust_coeff`` (``forward`` and ``reverse``) asymmetrical thrust coefficient
   - ``torque_coeff`` induced torque coeffcient

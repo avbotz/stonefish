@@ -315,6 +315,20 @@ namespace sf
             torqueRatio_ = btFabs(ratio);
         }
 
+        //! A method used to set the supply voltage of the thruster (only used by models defined for multiple voltages).
+        /*!
+          \param voltage the supply voltage [V]
+        */
+        virtual void SetSupplyVoltage(Scalar voltage)
+        {
+        }
+
+        //! A method returning the supply voltage of the thruster [V] (negative if the model does not depend on it).
+        virtual Scalar GetSupplyVoltage() const
+        {
+            return Scalar(-1);
+        }
+
     protected:
         //! A method computing the reaction torque of a right-hand propeller, opposing its rotation.
         /*!
@@ -428,31 +442,68 @@ namespace sf
           \param out list of thrust data points
         */
         InterpolatedThrust(const std::vector<Scalar>& in, const std::vector<Scalar>& out)
+            : InterpolatedThrust(in, std::vector<std::vector<Scalar>>{out}, std::vector<Scalar>{})
+        {
+        }
+
+        //! A constructor of a model defined for multiple supply voltages (e.g. a thruster driven by an open-loop ESC).
+        /*!
+          \param in list of angular velocity data points
+          \param out lists of thrust data points, one for each of the supply voltages
+          \param voltages list of supply voltages [V] (can be empty if only one list of thrust data points is defined)
+        */
+        InterpolatedThrust(const std::vector<Scalar>& in, const std::vector<std::vector<Scalar>>& out, const std::vector<Scalar>& voltages)
         {
             if (in.empty() || out.empty())
                 throw std::runtime_error("Interpolated thrust model: input and output values must not be empty!");
 
-            if (in.size() != out.size())
-                throw std::runtime_error("Interpolated thrust model: input and output values must be same size!");
+            if (out.size() > 1 && voltages.size() != out.size())
+                throw std::runtime_error("Interpolated thrust model: one supply voltage must be defined for each list of output values!");
+
+            for (size_t c = 0; c < out.size(); ++c)
+                if (in.size() != out[c].size())
+                    throw std::runtime_error("Interpolated thrust model: input and output values must be same size!");
 
             // Sort data points by input value (required by the search algorithm)
-            std::vector<std::pair<Scalar, Scalar>> points;
+            std::vector<size_t> order(in.size());
             for (size_t i = 0; i < in.size(); ++i)
-                points.push_back(std::make_pair(in[i], out[i]));
-            std::stable_sort(points.begin(), points.end(),
-                [](const std::pair<Scalar, Scalar>& a, const std::pair<Scalar, Scalar>& b) { return a.first < b.first; });
+                order[i] = i;
+            std::stable_sort(order.begin(), order.end(), [&in](size_t a, size_t b) { return in[a] < in[b]; });
 
-            for (size_t i = 0; i < points.size(); ++i)
+            // Sort lists of output values by supply voltage
+            std::vector<size_t> curveOrder(out.size());
+            for (size_t c = 0; c < out.size(); ++c)
+                curveOrder[c] = c;
+            if (out.size() > 1)
+                std::stable_sort(curveOrder.begin(), curveOrder.end(), [&voltages](size_t a, size_t b) { return voltages[a] < voltages[b]; });
+
+            outputValues_.resize(out.size());
+            for (size_t c = 0; c < out.size(); ++c)
             {
-                if (i > 0 && points[i].first == points[i-1].first) // Repeated input value
+                if (voltages.size() == out.size())
                 {
-                    if (points[i].second != points[i-1].second)
-                        throw std::runtime_error("Interpolated thrust model: repeated input value with different output values!");
+                    Scalar voltage = voltages[curveOrder[c]];
+                    if (c > 0 && voltage == voltages_.back())
+                        throw std::runtime_error("Interpolated thrust model: repeated supply voltage!");
+                    voltages_.push_back(voltage);
+                }
+            }
+
+            for (size_t i = 0; i < order.size(); ++i)
+            {
+                if (i > 0 && in[order[i]] == in[order[i-1]]) // Repeated input value
+                {
+                    for (size_t c = 0; c < out.size(); ++c)
+                        if (out[c][order[i]] != out[c][order[i-1]])
+                            throw std::runtime_error("Interpolated thrust model: repeated input value with different output values!");
                     continue; // Skip duplicated data point
                 }
-                inputValues_.push_back(points[i].first);
-                outputValues_.push_back(points[i].second);
+                inputValues_.push_back(in[order[i]]);
+                for (size_t c = 0; c < out.size(); ++c)
+                    outputValues_[c].push_back(out[curveOrder[c]][order[i]]);
             }
+
+            supplyVoltage_ = voltages_.empty() ? Scalar(-1) : voltages_.front();
         }
 
         //! A method computing the model output.
@@ -464,28 +515,42 @@ namespace sf
         {
             Scalar thrust(0);
 
-            // Input values are sorted and unique (ensured by the constructor)
-            auto it = std::lower_bound(inputValues_.begin(), inputValues_.end(), input);
-
-            if (it == inputValues_.begin()) // If the value is less than the smallest input value, return the first output value
+            if (voltages_.size() < 2)
             {
-                thrust = outputValues_.front();
+                thrust = Interpolate(outputValues_.front(), input);
             }
-            else if (it == inputValues_.end()) // If the value is greater than the largest input value, return the last output value
+            else // Linear interpolation between the data defined for the two closest supply voltages
             {
-                thrust = outputValues_.back();
-            }
-            else
-            {
-                // Perform linear interpolation
-                auto idx = std::distance(inputValues_.begin(), it);
-                Scalar x0 = inputValues_[idx - 1];
-                Scalar x1 = inputValues_[idx];
-                Scalar y0 = outputValues_[idx - 1];
-                Scalar y1 = outputValues_[idx];
-                thrust = x1 > x0 ? y0 + (input - x0) * (y1 - y0) / (x1 - x0) : y1;
+                auto it = std::lower_bound(voltages_.begin(), voltages_.end(), supplyVoltage_);
+                if (it == voltages_.begin())
+                    thrust = Interpolate(outputValues_.front(), input);
+                else if (it == voltages_.end())
+                    thrust = Interpolate(outputValues_.back(), input);
+                else
+                {
+                    auto idx = std::distance(voltages_.begin(), it);
+                    Scalar t0 = Interpolate(outputValues_[idx - 1], input);
+                    Scalar t1 = Interpolate(outputValues_[idx], input);
+                    thrust = t0 + (supplyVoltage_ - voltages_[idx - 1]) * (t1 - t0) / (voltages_[idx] - voltages_[idx - 1]);
+                }
             }
             return std::make_pair(thrust, ReactionTorque(input, thrust));
+        }
+
+        //! A method used to set the supply voltage of the thruster (limited to the range of voltages of the model).
+        /*!
+          \param voltage the supply voltage [V]
+        */
+        void SetSupplyVoltage(Scalar voltage) override
+        {
+            if (!voltages_.empty())
+                supplyVoltage_ = btClamped(voltage, voltages_.front(), voltages_.back());
+        }
+
+        //! A method returning the supply voltage of the thruster [V] (negative if the model does not depend on it).
+        Scalar GetSupplyVoltage() const override
+        {
+            return supplyVoltage_;
         }
 
         //! A method returning the type of the model.
@@ -495,8 +560,30 @@ namespace sf
         }
 
         protected:
+            //! A method interpolating one list of output values.
+            Scalar Interpolate(const std::vector<Scalar>& outputValues, Scalar input) const
+            {
+                // Input values are sorted and unique (ensured by the constructor)
+                auto it = std::lower_bound(inputValues_.begin(), inputValues_.end(), input);
+
+                if (it == inputValues_.begin()) // If the value is less than the smallest input value, return the first output value
+                    return outputValues.front();
+                else if (it == inputValues_.end()) // If the value is greater than the largest input value, return the last output value
+                    return outputValues.back();
+                
+                // Perform linear interpolation
+                auto idx = std::distance(inputValues_.begin(), it);
+                Scalar x0 = inputValues_[idx - 1];
+                Scalar x1 = inputValues_[idx];
+                Scalar y0 = outputValues[idx - 1];
+                Scalar y1 = outputValues[idx];
+                return x1 > x0 ? y0 + (input - x0) * (y1 - y0) / (x1 - x0) : y1;
+            }
+
             std::vector<Scalar> inputValues_;
-            std::vector<Scalar> outputValues_;
+            std::vector<std::vector<Scalar>> outputValues_; // One list for each of the supply voltages
+            std::vector<Scalar> voltages_;
+            Scalar supplyVoltage_;
     };
 
     //! A class representing a realistic model based of fluid dynamics.

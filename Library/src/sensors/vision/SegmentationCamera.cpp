@@ -24,6 +24,7 @@
 //
 
 #include "sensors/vision/SegmentationCamera.h"
+#include <algorithm>
 
 #include "core/GraphicalSimulationApp.h"
 #include "core/DeviceFactory.h"
@@ -113,6 +114,51 @@ bool SegmentationCamera::PairWith(Camera* cam)
 
     glCamera_->SetPairedView(cam->GetOpenGlView());
     return true;
+}
+
+std::vector<SegmentationBox> SegmentationCamera::ComputeBoundingBoxes(unsigned int minPixels) const
+{
+    std::vector<SegmentationBox> boxes;
+    if(segmentationData_ == nullptr) //Image data only available in the new data handler
+        return boxes;
+
+    unsigned int w, h;
+    GetResolution(w, h);
+    std::vector<SegmentationBox> byId; //Indexed by pixel value, grown when needed
+    const GLushort* px = segmentationData_;
+    for(unsigned int y=0; y<h; ++y)
+    {
+        GLushort last = 0; //Runs of the same value only update the box at their ends
+        for(unsigned int x=0; x<w; ++x, ++px)
+        {
+            GLushort id = *px;
+            if(id == 0 || id == OCEAN_PARTICLES_ID)
+            {
+                last = 0;
+                continue;
+            }
+            if(id >= byId.size())
+                byId.resize((size_t)id + 1, SegmentationBox{0, w, h, 0, 0, 0});
+            SegmentationBox& box = byId[id];
+            ++box.pixels;
+            if(id != last)
+            {
+                if(x < box.xMin) box.xMin = x;
+                if(y < box.yMin) box.yMin = y;
+                if(y > box.yMax) box.yMax = y;
+                last = id;
+            }
+            if(x > box.xMax) box.xMax = x;
+        }
+    }
+
+    for(size_t i=1; i<byId.size(); ++i)
+        if(byId[i].pixels >= std::max(minPixels, 1u))
+        {
+            byId[i].id = (unsigned short)i;
+            boxes.push_back(byId[i]);
+        }
+    return boxes;
 }
 
 void SegmentationCamera::NewDataReady(void* data, unsigned int index)

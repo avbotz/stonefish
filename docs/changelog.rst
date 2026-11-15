@@ -56,6 +56,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Fixed added mass and added inertia of bodies with a user-defined CG frame rotated with respect to the principal axes (they were kept in the old frame)
 - Fixed velocities of links of branched robots (Featherstone), used to compute their hydrodynamic forces
 - *The segmentation camera labels pixels per named object (entity, sensor, actuator or communication device) instead of per internal mesh; the names of the pixel values are available from* ``SimulationManager::GetSegmentationLabels()``
+- Added computation of the bounding boxes of objects from the image of the segmentation camera (``SegmentationCamera::ComputeBoundingBoxes()``)
 - Added pairing of a segmentation camera with another camera (``paired_camera``), which makes it render in the same frames as that camera and from its viewpoint, so that it labels that camera's images exactly
 - Fixed transforms of free rigid bodies lagging behind their velocities (interpolated motion state)
 - Fixed aerodynamic drag (linear instead of quadratic)

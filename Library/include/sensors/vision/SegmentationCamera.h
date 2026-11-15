@@ -33,6 +33,17 @@ namespace sf
 {
     class OpenGLSegmentationCamera;
     
+    //! A structure describing the bounding box of an object in a segmentation image.
+    struct SegmentationBox
+    {
+        unsigned short id; //Pixel value of the object: an index of SimulationManager::GetSegmentationLabels()
+        unsigned int xMin; //Leftmost column [pix]
+        unsigned int yMin; //Top row [pix]
+        unsigned int xMax; //Rightmost column [pix]
+        unsigned int yMax; //Bottom row [pix]
+        unsigned int pixels; //Number of visible pixels of the object
+    };
+
     //! A class representing an optical flow camera.
     class SegmentationCamera : public Camera
     {
@@ -94,6 +105,14 @@ namespace sf
 
         //! A method returning a pointer to the visualisation image data.
         GLubyte* GetDisplayDataPointer();
+
+        //! A method computing the bounding boxes of the visible parts of the objects in the current image, e.g. to annotate
+        //! the image of a paired camera. It can only be called from the new data handler, when the image data is available.
+        /*!
+         \param minPixels the minimum number of visible pixels of an object to be included
+         \return a list of bounding boxes, ordered by the pixel value of the objects (the background and ocean particles are skipped)
+         */
+        std::vector<SegmentationBox> ComputeBoundingBoxes(unsigned int minPixels = 1) const;
         
         //! A method returning the type of the vision sensor.
         VisionSensorType GetVisionSensorType() const override;

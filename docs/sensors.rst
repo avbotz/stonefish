@@ -695,6 +695,17 @@ Cameras that are not updated every simulation step are rendered one per frame, s
     std::unique_ptr<sf::SegmentationCamera> cam = std::make_unique<sf::SegmentationCamera>("SCam", 800, 600, sf::Scalar(60.0), 5.0);
     robot->AddVisionSensor(std::move(cam), "Link1", sf::I4());
 
+The bounding boxes of the visible parts of the objects can be computed from the segmentation image, with the method ``ComputeBoundingBoxes()``, e.g., to annotate the images of a paired camera for training of object detectors. Each box holds the pixel value of the object, its extents in pixels and the number of its visible pixels, which can be used to skip objects that are barely visible. The method has to be called from the new data handler, when the image is available.
+
+.. code-block:: cpp
+
+    scam->InstallNewDataHandler([&](sf::SegmentationCamera* cam)
+    {
+        std::vector<std::string> labels = simulationManager->GetSegmentationLabels();
+        for(const sf::SegmentationBox& box : cam->ComputeBoundingBoxes(50)) // At least 50 visible pixels
+            printf("%s: x %u-%u, y %u-%u\n", labels[box.id].c_str(), box.xMin, box.xMax, box.yMin, box.yMax);
+    });
+
 LiDAR
 -----
 

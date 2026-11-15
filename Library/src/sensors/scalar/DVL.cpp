@@ -30,8 +30,10 @@
 #include "core/SimulationManager.h"
 #include "core/DeviceFactory.h"
 #include "entities/MovingEntity.h"
+#include "entities/SolidEntity.h"
 #include "sensors/Sample.h"
 #include "graphics/OpenGLPipeline.h"
+#include <random>
 
 namespace sf
 {
@@ -39,6 +41,10 @@ namespace sf
 DVL::DVL(std::string_view uniqueName, Scalar beamAngleDeg, bool beamPositiveZ, Scalar frequency, int historyLength) : LinkSensor(uniqueName, frequency, historyLength)
 {
     range_[0] = range_[1] = range_[2] = range_[3] = Scalar(0.);
+    beamValid_[0] = beamValid_[1] = beamValid_[2] = beamValid_[3] = false;
+    beamVelocity_[0] = beamVelocity_[1] = beamVelocity_[2] = beamVelocity_[3] = Scalar(0);
+    maxIncidence_ = Scalar(M_PI_2);
+    velocityStdDev_ = Scalar(0);
     beamAngle_ = btRadians(beamAngleDeg);
     beamPosZ_ = beamPositiveZ;
     channels_.push_back(SensorChannel("Velocity X", QuantityType::VELOCITY));
@@ -63,6 +69,20 @@ void DVL::SetWaterLayer(Scalar minThickness, Scalar nearBoundary, Scalar farBoun
     waterLayer_.setZ(btClamped(farBoundary, waterLayer_.getX() + waterLayer_.getY(), channels_[3].rangeMax));
 }
     
+//Velocity of the surface hit by a beam (the bottom can be a moving body)
+static Vector3 HitPointVelocity(const btCollisionObject* co, const Vector3& p)
+{
+    if(co == nullptr)
+        return V0();
+    Entity* ent = static_cast<Entity*>(co->getUserPointer());
+    if(ent != nullptr && ent->GetType() == EntityType::SOLID)
+    {
+        SolidEntity* solid = static_cast<SolidEntity*>(ent);
+        return solid->GetLinearVelocityInLocalPoint(p - solid->GetCgTransform().getOrigin());
+    }
+    return V0();
+}
+
 void DVL::InternalUpdate(Scalar dt)
 {
     /*
@@ -75,6 +95,8 @@ void DVL::InternalUpdate(Scalar dt)
     //Check hit with bottom
     unsigned short status = 0;
     Transform dvlTrans = GetSensorFrame();
+    Matrix3 toSensor = dvlTrans.getBasis().transpose();
+    Scalar dirFactor = beamPosZ_ ? Scalar(1) : Scalar(-1);
     
     //Simulate 4 beam DVL (typical design)
     Vector3 dir[4];
@@ -83,22 +105,28 @@ void DVL::InternalUpdate(Scalar dt)
     for(unsigned int i=0; i<4; ++i)
     {
         Scalar alpha = M_PI_4 + i * M_PI_2;
-        dir[i] = dvlTrans.getBasis().getColumn(2) * btCos(beamAngle_) 
-                 + (dvlTrans.getBasis().getColumn(0) * btCos(alpha) + dvlTrans.getBasis().getColumn(1) * btSin(alpha)) * btSin(beamAngle_);
+        dir[i] = dirFactor * (dvlTrans.getBasis().getColumn(2) * btCos(beamAngle_) 
+                 + (dvlTrans.getBasis().getColumn(0) * btCos(alpha) + dvlTrans.getBasis().getColumn(1) * btSin(alpha)) * btSin(beamAngle_));
     }
-    
-    Scalar dirFactor = beamPosZ_ ? Scalar(1) : Scalar(-1);
+
+    //Velocity of the transducer
+    Vector3 vWorld = attach_->GetLinearVelocityInLocalPoint(dvlTrans.getOrigin() - attach_->GetCgTransform().getOrigin());
+    Vector3 vTrue = toSensor * vWorld;
 
     unsigned int divs = ceil(channels_[3].rangeMax - channels_[3].rangeMin);
     Scalar minRange(-1);
+    unsigned int validBeams = 0;
+    Scalar cosMaxIncidence = btCos(maxIncidence_);
 
     for(unsigned int i=0; i<4; ++i)
     {
-        from[i] = dvlTrans.getOrigin() + dirFactor * dir[i] * channels_[3].rangeMin;
-        to[i] = dvlTrans.getOrigin() + dirFactor * dir[i] * channels_[3].rangeMax;
+        from[i] = dvlTrans.getOrigin() + dir[i] * channels_[3].rangeMin;
+        to[i] = dvlTrans.getOrigin() + dir[i] * channels_[3].rangeMax;
 
         Vector3 step = (to[i]-from[i])/Scalar(divs);
         range_[i] = Scalar(-1);
+        beamValid_[i] = false;
+        beamVelocity_[i] = Scalar(0);
 
         for(unsigned int h=0; h<divs; ++h)
         {
@@ -113,6 +141,17 @@ void DVL::InternalUpdate(Scalar dt)
             {
                 Vector3 p = from_.lerp(to_, closest.m_closestHitFraction);
                 range_[i] = (p - dvlTrans.getOrigin()).length();
+
+                //A beam returns a usable echo when it does not graze the surface
+                Vector3 n = closest.m_hitNormalWorld;
+                Scalar cosIncidence = n.length2() > Scalar(0) ? btFabs(dir[i].dot(n.normalized())) : Scalar(1);
+                if(cosIncidence >= cosMaxIncidence - Scalar(1e-9))
+                {
+                    //Doppler shift measures the velocity along the beam, relative to the surface that was hit
+                    beamValid_[i] = true;
+                    beamVelocity_[i] = dir[i].dot(vWorld - HitPointVelocity(closest.m_collisionObject, p));
+                    ++validBeams;
+                }
                 break;
             }
         }
@@ -133,14 +172,14 @@ void DVL::InternalUpdate(Scalar dt)
         for(unsigned int i=0; i<4; ++i)
         {
             range_[i] = Scalar(-1);
-            from[i] = dvlTrans.getOrigin() + dirFactor * dir[i] * channels_[3].rangeMin;
+            from[i] = dvlTrans.getOrigin() + dir[i] * channels_[3].rangeMin;
             to[i] = dvlTrans.getOrigin();
             btCollisionWorld::ClosestRayResultCallback closest(from[i], to[i]);
             closest.m_collisionFilterGroup = MASK_DYNAMIC;
             closest.m_collisionFilterMask = MASK_STATIC | MASK_DYNAMIC | MASK_ANIMATED_COLLIDING;
             SimulationApp::GetApp()->GetSimulationManager()->GetDynamicsWorld()->rayTest(from[i], to[i], closest);
             
-            if(closest.hasHit() && btDot(closest.m_hitNormalWorld, dirFactor * dir[i]) > Scalar(0))
+            if(closest.hasHit() && btDot(closest.m_hitNormalWorld, dir[i]) > Scalar(0))
             {
                 Vector3 p = from[i].lerp(to[i], closest.m_closestHitFraction);
                 range_[i] = (p - dvlTrans.getOrigin()).length();
@@ -150,10 +189,30 @@ void DVL::InternalUpdate(Scalar dt)
         if(minRange > Scalar(0)) //Detection closer than minimum range of DVL - no water ping possible
             tooClose = true;
     }
-    else //Successful bottom ping
+    
+    if(validBeams >= 3) //Bottom lock: the velocity is the least squares solution of the beam velocities
     {
-        altitude = minRange * btCos(beamAngle_);
-        v = dvlTrans.getBasis().inverse() * attach_->GetLinearVelocityInLocalPoint(dvlTrans.getOrigin() - attach_->GetCgTransform().getOrigin());
+        //Noise of the beam velocities, defined so that with four beams the horizontal velocity has the specified noise
+        velocityStdDev_ = mulNoiseFactor_[0] * vTrue.length() + addNoiseStdDev_[0];
+        Scalar beamStdDev = velocityStdDev_ * btSqrt(Scalar(2)) * btSin(beamAngle_);
+        Matrix3 A(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Vector3 b = V0();
+        altitude = Scalar(0);
+        for(unsigned int i=0; i<4; ++i)
+        {
+            if(!beamValid_[i])
+                continue;
+            if(beamStdDev > Scalar(0))
+                beamVelocity_[i] += std::normal_distribution<Scalar>(Scalar(0), beamStdDev)(randomGenerator);
+            Vector3 d = toSensor * dir[i];
+            A[0] += d * d.x();
+            A[1] += d * d.y();
+            A[2] += d * d.z();
+            b += d * beamVelocity_[i];
+            altitude += range_[i] * btCos(beamAngle_);
+        }
+        altitude /= Scalar(validBeams);
+        v = A.inverse() * b;
         status = 0;
     }
     
@@ -186,16 +245,13 @@ void DVL::InternalUpdate(Scalar dt)
             }
             wv /= weight;
         }
-        //Transform to DVL frame and add DVL velocity
-        wv = dvlTrans.getBasis().inverse() * wv - v;
+        //Transform to DVL frame, relative to the transducer
+        wv = toSensor * wv - vTrue;
         status = status == 3 ? 1 : 2;
     }
     
-    //Update noise characteristics (magnitude of velocity used so that the noise
-    //scales correctly also for negative velocity components)
-    channels_[0].SetStdDev(mulNoiseFactor_[0] * btFabs(v.x()) + addNoiseStdDev_[0]);
-    channels_[1].SetStdDev(mulNoiseFactor_[0] * btFabs(v.y()) + addNoiseStdDev_[0]);
-    channels_[2].SetStdDev(mulNoiseFactor_[0] * btFabs(v.z()) + addNoiseStdDev_[0]);
+    //Update noise characteristics of the water velocity (magnitude of velocity used so that the noise
+    //scales correctly also for negative velocity components). The noise of the bottom velocity is added to the beams.
     channels_[4].SetStdDev(mulNoiseFactor_[1] * btFabs(wv.x()) + addNoiseStdDev_[1]);
     channels_[5].SetStdDev(mulNoiseFactor_[1] * btFabs(wv.y()) + addNoiseStdDev_[1]);
     channels_[6].SetStdDev(mulNoiseFactor_[1] * btFabs(wv.z()) + addNoiseStdDev_[1]);
@@ -330,6 +386,43 @@ Scalar DVL::GetBeamAngle() const
     return beamAngle_;
 }
 
+void DVL::SetMaxIncidenceAngle(Scalar angleDeg)
+{
+    maxIncidence_ = btRadians(btClamped(angleDeg, Scalar(0), Scalar(90)));
+}
+
+Scalar DVL::GetMaxIncidenceAngle() const
+{
+    return btDegrees(maxIncidence_);
+}
+
+bool DVL::IsBeamValid(unsigned int beam) const
+{
+    return beam < 4 ? beamValid_[beam] : false;
+}
+
+Scalar DVL::GetBeamRange(unsigned int beam) const
+{
+    return beam < 4 ? range_[beam] : Scalar(-1);
+}
+
+Scalar DVL::GetBeamVelocity(unsigned int beam) const
+{
+    return beam < 4 ? beamVelocity_[beam] : Scalar(0);
+}
+
+Scalar DVL::GetVelocityStdDev() const
+{
+    return velocityStdDev_;
+}
+
+Vector3 DVL::GetBeamDirection(unsigned int beam) const
+{
+    Scalar alpha = M_PI_4 + (beam % 4) * M_PI_2;
+    Vector3 dir = Vector3(0,0,1) * btCos(beamAngle_) + (Vector3(1,0,0) * btCos(alpha) + Vector3(0,1,0) * btSin(alpha)) * btSin(beamAngle_);
+    return beamPosZ_ ? dir : -dir;
+}
+
 ScalarSensorType DVL::GetScalarSensorType() const
 {
     return ScalarSensorType::DVL;
@@ -352,6 +445,7 @@ ConstructInfo DVL::GetConstructInfo()
     node.optional = false;
     node.attributes.insert({"beam_angle", {ConstructInfoValueType::SCALAR, false}});
     node.attributes.insert({"beam_positive_z", {ConstructInfoValueType::BOOL, true}});
+    node.attributes.insert({"max_incidence_angle", {ConstructInfoValueType::SCALAR, true}});
     info.nodes.insert({"specs", node});
 
     // Water layer
@@ -400,6 +494,9 @@ std::unique_ptr<DVL> DVL::Construct(std::string_view uniqueName, Scalar frequenc
 
     // Create sensor
     std::unique_ptr<DVL> sensor = std::make_unique<DVL>(uniqueName, beamAngle, beamPositiveZ, frequency, history);    
+    value = info.nodes.at("specs").attributes.at("max_incidence_angle");
+    if (value.valid)
+        sensor->SetMaxIncidenceAngle(std::get<Scalar>(value.value));
 
     // Water layer
     Scalar minLayerThickness (0.);

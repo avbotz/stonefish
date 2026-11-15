@@ -86,6 +86,42 @@ namespace sf
         //! A method that return the angle between the beams and the vertical axis.
         Scalar GetBeamAngle() const;
 
+        //! A method used to set the maximum angle between a beam and the normal of the surface it hits, for which the beam returns a usable echo.
+        /*!
+         \param angleDeg the maximum incidence angle [deg] (90 accepts all echoes)
+         */
+        void SetMaxIncidenceAngle(Scalar angleDeg);
+
+        //! A method returning the maximum incidence angle of a beam returning a usable echo [deg].
+        Scalar GetMaxIncidenceAngle() const;
+
+        //! A method informing if a beam returned a usable echo in the last measurement.
+        /*!
+         \param beam the index of the beam (0-3)
+         */
+        bool IsBeamValid(unsigned int beam) const;
+
+        //! A method returning the distance measured along a beam in the last measurement [m] (negative if nothing was hit).
+        /*!
+         \param beam the index of the beam (0-3)
+         */
+        Scalar GetBeamRange(unsigned int beam) const;
+
+        //! A method returning the velocity measured along a beam in the last measurement [m s^-1] (positive when approaching the bottom).
+        /*!
+         \param beam the index of the beam (0-3)
+         */
+        Scalar GetBeamVelocity(unsigned int beam) const;
+
+        //! A method returning the standard deviation of the noise of the horizontal velocity in the last measurement [m s^-1].
+        Scalar GetVelocityStdDev() const;
+
+        //! A method returning the direction of a beam in the sensor frame.
+        /*!
+         \param beam the index of the beam (0-3)
+         */
+        Vector3 GetBeamDirection(unsigned int beam) const;
+
         //! A method rendering the sensor representation.
         std::vector<Renderable> Render();
         
@@ -105,6 +141,10 @@ namespace sf
         Scalar beamAngle_;
         bool beamPosZ_;
         Scalar range_[4];
+        bool beamValid_[4];
+        Scalar beamVelocity_[4];
+        Scalar maxIncidence_;
+        Scalar velocityStdDev_;
         Vector3 waterLayer_;
         Scalar addNoiseStdDev_[2]; //Additive noise
         Scalar mulNoiseFactor_[2]; //Noise dependent on distance

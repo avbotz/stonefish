@@ -69,6 +69,9 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - *In-scattering of the sun light is no longer multiplied by 10 (the in-scattering of the diffuse light replaces it)*
 - Added exposure compensation of the color camera to the parser (``exposure_compensation``)
 - Fixed the index count of the drawn meshes (four times too many indices were drawn, read beyond the index buffers)
+- *Reimplemented the bottom tracking of the DVL: the velocity is computed from the velocities measured along the beams, relative to the surfaces they hit, and requires at least three valid beams (previously one beam hitting anything was enough); the altitude is the mean of the beams instead of the shortest one; the velocity noise is added to the beams, which makes the vertical velocity less noisy than the horizontal one*
+- Added an optional maximum incidence angle of the DVL beams (``max_incidence_angle``) and access to the state of each beam (``DVL::IsBeamValid()``, ``GetBeamRange()``, ``GetBeamVelocity()``) and to the level of the velocity noise (``GetVelocityStdDev()``), with parser support
+- Fixed water velocity of the DVL not being relative to the sensor when there was no bottom lock
 - Added error models common to all scalar sensors: latency with jitter, random dropouts, bias (turn-on bias, random walk or first-order Gauss-Markov process) and resolution (``latency``, ``dropouts``, ``bias``, ``resolution``), with parser support
 - Added pausing of the simulation and stepping of a paused simulation by a requested number of steps, as fast as possible (``SimulationManager::SetPaused()``, ``RequestSteps()``)
 - Added a seed for all random number generators of the library (``SimulationManager::SetRandomSeed()``), to make the noise of sensors and communication devices repeatable

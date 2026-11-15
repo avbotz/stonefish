@@ -379,12 +379,14 @@ The pressure sensor measures the gauge pressure underwater. Pressure range as we
 Doppler velocity log (DVL)
 --------------------------
 
-The Doppler velocity log (DVL) is a classic marine craft sensor, used for measuring vehicle velocity as well as water velocity. The current implementation of DVL in the Stonefish library is using four acoustic beams to determine the altitude above terrain. The shortest distance is reported. Moreover, it provides robot velocity along all three Cartesian axes. The velocity is calculated based on the simulation of motion rather than the Doppler effect, which may be improved in future. Additionally, the sensor model implements measurement of the water velocity across a specified layer. Water velocity is sampled in multiple points between layer boundaries and a weighted average is used to compute the result (center of the layer has the highest influence). It is possible to specify sensor operating range in terms of the altitude limits as well as the maximum measured velocity. Noise can be added to the measurements as well. The standard deviation of the velocity measurement noise depends on the percentage of the measured velocity and a constant additive component.
+The Doppler velocity log (DVL) is a classic marine craft sensor, used for measuring vehicle velocity as well as water velocity. The implementation of DVL in the Stonefish library is using four acoustic beams (Janus configuration). Each beam that hits a surface within the operating range measures the distance to it and the velocity of the transducer along the beam, relative to that surface (which can be a moving body). The velocity of the robot along all three Cartesian axes is the least squares solution of the beam velocities, so it requires **at least three beams** with a usable echo (bottom lock). Otherwise, e.g., when the robot is too close to the bottom, too far from it or strongly tilted, the velocity is not measured and the status of the sensor reports no bottom ping. The altitude is the mean of the vertical distances measured by the beams. Optionally, a beam can be rejected when it grazes the surface: ``max_incidence_angle`` is the maximum angle between the beam and the normal of the surface (90 degrees by default, i.e., all echoes are accepted), which can be used to represent the loss of bottom lock next to steep slopes and walls. The state of each beam is available through the methods ``IsBeamValid()``, ``GetBeamRange()`` and ``GetBeamVelocity()``.
+
+Additionally, the sensor model implements measurement of the water velocity across a specified layer. Water velocity is sampled in multiple points between layer boundaries and a weighted average is used to compute the result (center of the layer has the highest influence). It is possible to specify sensor operating range in terms of the altitude limits as well as the maximum measured velocity. Noise can be added to the measurements as well. The noise of the bottom velocity is added to the velocity measured along each beam. Its standard deviation, a sum of a percentage of the speed and a constant component, is defined for the horizontal velocity measured with all four beams; the noise of the vertical velocity is lower, as in a real device, and the noise grows when only three beams are available.
 
 .. code-block:: xml
 
     <sensor name="DVL" rate="10.0" type="dvl">
-        <specs beam_angle="30.0" beam_positive_z="false"/>
+        <specs beam_angle="30.0" beam_positive_z="false" max_incidence_angle="70.0"/>
         <range velocity="10.0 10.0 5.0" altitude_min="0.5" altitude_max="50.0"/>
         <water_layer minimum_layer_thickness="10.0" boundary_near="10.0" boundary_far="30.0"/>
         <noise velocity_percent= "0.3" velocity="0.1" altitude="0.03" water_velocity_percent="0.1" water_velocity="0.1"/>
@@ -398,6 +400,7 @@ The Doppler velocity log (DVL) is a classic marine craft sensor, used for measur
     #include <Stonefish/sensors/scalar/DVL.h>
 
     std::unique_ptr<sf::DVL> dvl = std::make_unique<sf::DVL>("DVL", 30.0, false, 10.0, 1);
+    dvl->SetMaxIncidenceAngle(70.0);
     dvl->SetRange(sf::Vector3(10.0, 10.0, 5.0), 0.5, 50.0);
     dvl->SetWaterLayer(10.0, 10.0, 30.0);
     dvl->SetNoise(0.3, 0.1, 0.03, 0.1, 0.1);

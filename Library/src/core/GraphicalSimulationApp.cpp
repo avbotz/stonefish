@@ -78,6 +78,7 @@ GraphicalSimulationApp::GraphicalSimulationApp(std::string_view title, std::stri
     fps_ = 0.0;
     redraw_ = true;
     renderOnDemand_ = false;
+    lockStep_ = false;
     maxDrawingTime_ = 0.0;
     maxCounter_ = 0;
     rSettings_ = r;
@@ -106,6 +107,43 @@ void GraphicalSimulationApp::ShowConsole()
 void GraphicalSimulationApp::HideConsole()
 {
     displayConsole_ = false;
+}
+
+void GraphicalSimulationApp::SetLockStep(bool enabled)
+{
+    lockStep_ = enabled;
+    if(glPipeline_ != nullptr)
+        glPipeline_->SetLockStep(enabled);
+}
+
+bool GraphicalSimulationApp::IsLockStep() const
+{
+    return lockStep_;
+}
+
+void GraphicalSimulationApp::VisionSensorsUpdated()
+{
+    if(!lockStep_ || glPipeline_ == nullptr)
+        return;
+
+    //Sensor views that became due in this step (none if only a paired or a disabled one was updated)
+    std::vector<unsigned int> dueViews = glPipeline_->CollectDueViews();
+    if(dueViews.empty())
+        return;
+
+    //Hand over the state of the simulation at this step, once the renderer is done with the views handed over before
+    SDL_mutex* mutex = glPipeline_->GetDrawingQueueMutex();
+    SDL_LockMutex(mutex);
+    while(glPipeline_->IsFramePending() && glPipeline_->IsLockStep() && state_ == SimulationState::RUNNING)
+        SDL_CondWaitTimeout(glPipeline_->GetFrameRenderedCondition(), mutex, 50);
+    if(glPipeline_->IsLockStep() && state_ == SimulationState::RUNNING)
+    {
+        glPipeline_->PurgeDrawingQueue(); //A state that the renderer did not take is replaced
+        glPipeline_->PurgeSelectedDrawingQueue();
+        GetSimulationManager()->UpdateDrawingQueue();
+        glPipeline_->SetDueViews(dueViews);
+    }
+    SDL_UnlockMutex(mutex);
 }
 
 OpenGLPipeline* GraphicalSimulationApp::GetGlPipeline()
@@ -185,6 +223,7 @@ void GraphicalSimulationApp::Init()
     gui_ = std::make_unique<IMGUI>(windowW_, windowH_);
     InitializeGUI(); //Initialize non-standard graphical elements
     glPipeline_ = std::make_unique<OpenGLPipeline>(rSettings_, hSettings_);
+    glPipeline_->SetLockStep(lockStep_);
     ShowHUD();
     
     cInfo("Initializing simulation:");
@@ -1051,7 +1090,9 @@ void GraphicalSimulationApp::StepSimulation()
     if(GetGlPipeline()->IsDrawingQueueEmpty()
        && SDL_TryLockMutex(GetGlPipeline()->GetDrawingQueueMutex()) == 0)
     {
-        GetSimulationManager()->UpdateDrawingQueue();
+        //In lock-stepped rendering the state of the sensor views handed over stays until they are rendered
+        if(!GetGlPipeline()->IsFramePending())
+            GetSimulationManager()->UpdateDrawingQueue();
         SDL_UnlockMutex(GetGlPipeline()->GetDrawingQueueMutex());
     }
 }

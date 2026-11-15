@@ -117,6 +117,7 @@ SimulationManager::SimulationManager(Scalar stepsPerSecond, Solver st, Collision
     icProblemSolved_ = false;
     SetIcSolverParams(false);
     simulationFresh_ = false;
+    visionSensorsUpdated_ = false;
     
     //Create managers
     nameManager_ = std::make_unique<NameManager>();
@@ -580,6 +581,11 @@ Atmosphere* SimulationManager::GetAtmosphere()
 btSoftMultiBodyDynamicsWorld* SimulationManager::GetDynamicsWorld()
 {
     return dynamicsWorld_.get();
+}
+
+void SimulationManager::VisionSensorUpdated()
+{
+    visionSensorsUpdated_ = true;
 }
 
 bool SimulationManager::IsSimulationFresh() const
@@ -1820,8 +1826,11 @@ void SimulationManager::SimulationPostTickCallback(btDynamicsWorld *world, Scala
         }
 
     //Loop through all sensors -> update measurements
+    simManager->visionSensorsUpdated_ = false;
     for(size_t i = 0; i < simManager->sensors_.size(); ++i)
         simManager->sensors_[i]->Update(timeStep);
+    if(simManager->visionSensorsUpdated_) //Lets the renderer take the state of this very step
+        SimulationApp::GetApp()->VisionSensorsUpdated();
         
     //Loop through all comms -> update state and measurements
     for(size_t i = 0; i < simManager->comms_.size(); ++i)

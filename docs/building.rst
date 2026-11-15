@@ -115,6 +115,19 @@ Internal or external code
 
 Any type of simulator will probably require some interaction with internal or external code. This can be a control algorithm implemented inside the simulator application or another application that requests data from the simulator, like sensor readings, and/or wants to modify actuator setpoints. To ensure consistency of the simulation results this data can only be read and written at specific moments in time. To facilitate easy interaction the class ``sf::SimulationManager`` provides a virtual method ``void SimulationStepCompleted(Scalar timeStep)``, which is called by the physics engine after a single simulation step is completed. Since the base class has to be subclassed to build a simulation scenario, it is easy to override another method for the interaction purposes.
 
+Timing of the vision sensors
+----------------------------
+
+In a *graphical mode* simulator the physics and the rendering run in separate threads. By default the physics never waits for the renderer: a vision sensor is rendered as soon as possible after it becomes due, using the latest state of the simulation, and when the rendering cannot keep up some of its frames are skipped. The images and their timing then depend on the speed of the computer.
+
+When repeatable sensor data is more important than running in real time, the lock-stepped rendering can be enabled with ``sf::GraphicalSimulationApp::SetLockStep(true)``. The simulation then hands over its state to the renderer in the very step in which a vision sensor is due and waits if the previous frame is still being rendered. Each frame shows the state of the simulation at the time it was due, the frames are evenly spaced in simulation time and none of them is skipped. If the rendering cannot keep up, the simulation runs slower than real time. Sensors updated continuously (negative rate) and the main view are not affected.
+
+.. code-block:: cpp
+
+    sf::GraphicalSimulationApp app("Simulator", dataPath, renderSettings, helperSettings, std::move(simulationManager));
+    app.SetLockStep(true);
+    app.Run();
+
 Robot Operating System (ROS)
 ----------------------------
 

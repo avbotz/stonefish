@@ -488,6 +488,9 @@ namespace sf
         //! A method returning the gravity vector.
         Vector3 GetGravity() const;
         
+        //! A method called by a vision sensor when it is updated at its rate (in the simulation thread).
+        void VisionSensorUpdated();
+
         //! A method returning the simulation time in seconds.
         /*! 
          \param applyOffset a flag deciding if the offset between simulation time and real time should be applied
@@ -606,6 +609,7 @@ namespace sf
         
         // State
         Scalar simulationTime_; // Time of simulation run in seconds
+        bool visionSensorsUpdated_; // Vision sensors were updated in the current step
         uint64_t currentTime_;  // Current system time in us
         uint64_t timeOffset_;   // Offset between simulation time and system time in us
         uint64_t ssus_;         // Simulation step time in us

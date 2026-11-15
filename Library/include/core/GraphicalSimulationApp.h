@@ -182,6 +182,21 @@ namespace sf
         //! A method returning the path to the shader directory.
         std::string GetShaderPath();
         
+        //! A method to enable lock-stepped rendering of the vision sensors: the simulation waits for the renderer, so that
+        //! each frame of a vision sensor shows the state of the simulation at the step in which it was due and no frame is
+        //! skipped. The simulation runs slower than real time if the rendering cannot keep up, instead of dropping frames,
+        //! which makes the output of the sensors independent of the speed of the computer.
+        /*!
+         \param enabled a flag specifying if the lock-stepped rendering should be used
+         */
+        void SetLockStep(bool enabled);
+
+        //! A method informing if the lock-stepped rendering of the vision sensors is enabled.
+        bool IsLockStep() const;
+
+        //! A method called by the simulation thread in each step in which vision sensors were updated, right after the update.
+        void VisionSensorsUpdated() override;
+
         //! A method returning the current rendering settings.
         RenderSettings GetRenderSettings() const;
         
@@ -196,6 +211,7 @@ namespace sf
         //! When set, LoopInternal() draws and swaps the window only when a view was rendered or there was input
         //! (for an app that calls it at a high rate, to pick up sensor cameras as soon as they are due).
         bool renderOnDemand_;
+        bool lockStep_;
         
         virtual void InitializeGUI();
         

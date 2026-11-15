@@ -181,6 +181,10 @@ void SimulationApp::StepSimulation()
     }
 }
 
+void SimulationApp::VisionSensorsUpdated()
+{
+}
+
 void SimulationApp::Quit()
 {
     state_ = SimulationState::FINISHED;

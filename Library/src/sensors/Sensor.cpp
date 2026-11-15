@@ -148,6 +148,8 @@ void Sensor::Update(Scalar dt)
             InternalUpdate(invFreq);
             eleapsedTime_ -= invFreq;
             newDataAvailable_ = true;
+            if(GetType() == SensorType::VISION)
+                SimulationApp::GetApp()->GetSimulationManager()->VisionSensorUpdated();
         }
     }
     

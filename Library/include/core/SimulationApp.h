@@ -116,6 +116,9 @@ namespace sf
         //! A method informing if the application is graphical.
         virtual bool HasGraphics() = 0;
 
+        //! A method called by the simulation thread in each step in which vision sensors were updated, right after the update.
+        virtual void VisionSensorsUpdated();
+
         //! A method to get access to the plugin manager.
         PluginManager* GetPluginManager();
 

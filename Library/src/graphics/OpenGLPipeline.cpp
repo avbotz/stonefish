@@ -54,6 +54,9 @@ namespace sf
 OpenGLPipeline::OpenGLPipeline(RenderSettings s, HelperSettings h) : rSettings_(s), hSettings_(h)
 {
     drawingQueueMutex_ = SDL_CreateMutex();
+    frameRendered_ = SDL_CreateCond();
+    lockStep_ = false;
+    framePending_ = false;
     
     //Set default OpenGL options
     cInfo("Initialising OpenGL rendering pipeline...");
@@ -108,6 +111,7 @@ OpenGLPipeline::~OpenGLPipeline()
     glDeleteTextures(1, &screenTex_);
     glDeleteFramebuffers(1, &screenFBO_);
     SDL_DestroyMutex(drawingQueueMutex_);
+    SDL_DestroyCond(frameRendered_);
 }
 
 RenderSettings OpenGLPipeline::GetRenderSettings() const
@@ -169,10 +173,75 @@ bool OpenGLPipeline::IsDrawingQueueEmpty()
 {
     return drawingQueue_.empty();
 }
-    
-void OpenGLPipeline::PerformDrawingQueueCopy(SimulationManager* sim)
+
+void OpenGLPipeline::SetLockStep(bool enabled)
 {
     SDL_LockMutex(drawingQueueMutex_);
+    lockStep_ = enabled;
+    if(!enabled) //Release the simulation if it is waiting
+    {
+        framePending_ = false;
+        dueViews_.clear();
+        SDL_CondBroadcast(frameRendered_);
+    }
+    SDL_UnlockMutex(drawingQueueMutex_);
+}
+
+bool OpenGLPipeline::IsLockStep() const
+{
+    return lockStep_;
+}
+
+std::vector<unsigned int> OpenGLPipeline::CollectDueViews()
+{
+    std::vector<unsigned int> due;
+    std::vector<unsigned int> paired;
+    for(size_t i=0; i<content_->GetViewsCount(); ++i)
+    {
+        OpenGLView* view = content_->GetView(i);
+        if(!view->IsEnabled() || view->IsContinuous() || view->GetType() == ViewType::TRACKBALL)
+            continue;
+        if(view->GetType() == ViewType::SEGMENTATION_CAMERA 
+           && static_cast<OpenGLSegmentationCamera*>(view)->GetPairedView() != nullptr)
+            paired.push_back((unsigned int)i);
+        else if(view->NeedsUpdate())
+            due.push_back((unsigned int)i);
+    }
+    //Paired segmentation cameras wait for the view they are paired with
+    for(size_t i=0; i<paired.size(); ++i)
+    {
+        OpenGLSegmentationCamera* camera = static_cast<OpenGLSegmentationCamera*>(content_->GetView(paired[i]));
+        bool pairDue = std::any_of(due.begin(), due.end(), 
+            [this, camera](unsigned int id) { return content_->GetView(id) == camera->GetPairedView(); });
+        if(pairDue && camera->NeedsUpdate())
+            due.push_back(paired[i]);
+    }
+    return due;
+}
+
+void OpenGLPipeline::SetDueViews(const std::vector<unsigned int>& views)
+{
+    dueViews_ = views;
+    framePending_ = !views.empty();
+}
+
+bool OpenGLPipeline::IsFramePending() const
+{
+    return framePending_;
+}
+
+SDL_cond* OpenGLPipeline::GetFrameRenderedCondition()
+{
+    return frameRendered_;
+}
+    
+void OpenGLPipeline::PerformDrawingQueueCopy(SimulationManager* sim, std::vector<unsigned int>& dueViews)
+{
+    SDL_LockMutex(drawingQueueMutex_);
+
+    //Views handed over by the simulation, to be rendered with this content of the drawing queue (lock-stepped rendering)
+    dueViews.clear();
+    dueViews.swap(dueViews_);
 
     //Update vision sensor transforms and copy generated data to ensure consistency
     glMemoryBarrier(GL_PIXEL_BUFFER_BARRIER_BIT);
@@ -363,7 +432,9 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
     lastSimTime_ = now;
 
     //Double-buffering of drawing queue
-    PerformDrawingQueueCopy(sim);
+    std::vector<unsigned int> dueViews;
+    PerformDrawingQueueCopy(sim, dueViews);
+    auto isDue = [&dueViews](unsigned int id) { return std::find(dueViews.begin(), dueViews.end(), id) != dueViews.end(); };
 	
     //Choose rendering mode
     unsigned int renderMode = 0; //Defaults to rendering without ocean
@@ -397,9 +468,11 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
             continue;
         }
       
-        if(view->NeedsUpdate())
+        //In lock-stepped rendering the simulation decides which sensor views are rendered, all of them in this frame
+        bool lockStepped = lockStep_ && !view->IsContinuous() && view->GetType() != ViewType::TRACKBALL;
+        if(lockStepped ? isDue(i) : view->NeedsUpdate())
         {
-            if(view->IsContinuous()) //Has to always get updated independent from the number of views in the queue
+            if(view->IsContinuous() || lockStepped) //Has to always get updated independent from the number of views in the queue
             {
                 if(std::find(viewsQueue_.begin(), viewsQueue_.end(), i) == viewsQueue_.end()) //Not already in the queue
                 {
@@ -504,9 +577,23 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
         }
     }
 
+    //Let the simulation hand over the next frame of the sensor views, once this one is rendered (lock-stepped rendering)
+    auto frameRendered = [this, &dueViews]()
+    {
+        if(dueViews.empty())
+            return;
+        SDL_LockMutex(drawingQueueMutex_);
+        framePending_ = false;
+        SDL_CondBroadcast(frameRendered_);
+        SDL_UnlockMutex(drawingQueueMutex_);
+    };
+
     //Nothing new to show
     if(updateCount == 0 && onlyIfUpdated)
+    {
+        frameRendered();
         return false;
+    }
 
     //Caustics, for the sensor cameras (the window shows the last ones, unless there are no cameras), at most 30 times
     //per second of simulation: cameras rendered in quick succession share them
@@ -879,7 +966,7 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
         OpenGLSegmentationCamera* camera = static_cast<OpenGLSegmentationCamera*>(content_->GetView(pairedViews[i]));
         auto rendered = std::find_if(viewsQueue_.begin(), viewsQueue_.begin() + updateCount, 
             [this, camera](unsigned int id) { return content_->GetView(id) == camera->GetPairedView(); });
-        if(rendered != viewsQueue_.begin() + updateCount && camera->NeedsUpdate())
+        if(lockStep_ ? isDue(pairedViews[i]) : (rendered != viewsQueue_.begin() + updateCount && camera->NeedsUpdate()))
         {
             OpenGLState::EnableDepthTest();
             OpenGLState::EnableCullFace();
@@ -900,6 +987,8 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
     }
     //Remove views drawn in this frame
     viewsQueue_.erase(viewsQueue_.begin(), viewsQueue_.begin() + updateCount);
+
+    frameRendered();
     return true;
 }
 

@@ -112,9 +112,36 @@ namespace sf
 
         //! A method informing the pipeline that the window is minimized, so that its view need not be rendered.
         void SetWindowMinimized(bool minimized);
+
+        //! A method to enable lock-stepped rendering of the sensor views: each of their frames shows the state of the simulation
+        //! at the step in which it was due, as handed over by the simulation with SetDueViews(), and no frame is skipped.
+        /*!
+         \param enabled a flag specifying if the lock-stepped rendering should be used
+         */
+        void SetLockStep(bool enabled);
+
+        //! A method informing if the lock-stepped rendering of the sensor views is enabled.
+        bool IsLockStep() const;
+
+        //! A method returning the sensor views that are due, in lock-stepped rendering. It marks them as not due any more.
+        //! Called by the simulation thread, right after the sensors were updated.
+        std::vector<unsigned int> CollectDueViews();
+
+        //! A method handing over the sensor views to render with the current content of the drawing queue.
+        //! Called by the simulation thread, with the drawing queue mutex locked.
+        /*!
+         \param views a list of indices of the views that are due
+         */
+        void SetDueViews(const std::vector<unsigned int>& views);
+
+        //! A method informing if the views handed over with SetDueViews() were not rendered yet (drawing queue mutex locked).
+        bool IsFramePending() const;
+
+        //! A method returning the condition signalled when the views handed over with SetDueViews() were rendered.
+        SDL_cond* GetFrameRenderedCondition();
         
     private:
-        void PerformDrawingQueueCopy(SimulationManager* sim);
+        void PerformDrawingQueueCopy(SimulationManager* sim, std::vector<unsigned int>& dueViews);
         void DrawHelpers();
         
         RenderSettings rSettings_;
@@ -124,6 +151,10 @@ namespace sf
         std::vector<Renderable> selectedDrawingQueue_;
         std::vector<Renderable> selectedDrawingQueueCopy_;
         SDL_mutex* drawingQueueMutex_;
+        SDL_cond* frameRendered_;
+        bool lockStep_;
+        bool framePending_; //Views handed over by the simulation are not rendered yet
+        std::vector<unsigned int> dueViews_; //Views to render with the content of the drawing queue (lock-stepped rendering)
         std::deque<unsigned int> viewsQueue_;
         GLuint screenFBO_;
         GLuint screenTex_;

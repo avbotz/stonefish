@@ -122,6 +122,21 @@ namespace sf
          */
         void SetWaterType(Scalar jerlov);
 
+        //! A method used to define the optical properties of the water directly (e.g. fitted to images of the real water),
+        //! overriding the ones defined by the type of water (visual effect).
+        /*!
+         \param absorption the absorption coefficients for the red, green and blue light [m^-1] (negative components are not changed)
+         \param scattering the scattering coefficients for the red, green and blue light [m^-1] (negative components are not changed)
+         */
+        void SetWaterOptics(const Vector3& absorption, const Vector3& scattering);
+
+        //! A method returning the optical properties of the water.
+        /*!
+         \param absorption the output of the absorption coefficients for the red, green and blue light [m^-1]
+         \param scattering the output of the scattering coefficients for the red, green and blue light [m^-1]
+         */
+        void GetWaterOptics(Vector3& absorption, Vector3& scattering) const;
+
         //! A method to set the amplitude of capillary ripples covering the water surface (visual effect, including caustics).
         /*!
          \param rmsSlope the root mean square slope of the surface [rad] (0 means perfectly flat surface)

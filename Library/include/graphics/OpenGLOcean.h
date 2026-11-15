@@ -220,6 +220,16 @@ namespace sf
          */
         void SetWaterType(GLfloat t);
 
+        //! A method to set the optical properties of the water directly, overriding the ones defined by the type of water.
+        /*!
+         \param absorption the absorption coefficients of the water for the red, green and blue light [m^-1]
+         \param scattering the scattering coefficients of the water for the red, green and blue light [m^-1]
+         */
+        void SetWaterOptics(glm::vec3 absorption, glm::vec3 scattering);
+
+        //! A method returning the absorption coefficients of the water for the red, green and blue light [m^-1].
+        glm::vec3 GetLightAbsorption();
+
         //! A method to set the temperature of the water.
         /*!
          \param t temperature of the water [degC]

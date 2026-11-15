@@ -68,6 +68,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Implemented the diffuse light under water, reflected by a bottom (e.g. the floor of a pool) and by the surface, which lights shadows and surfaces facing sideways and down and scatters in the water, with parser support (``<bottom>``)
 - *In-scattering of the sun light is no longer multiplied by 10 (the in-scattering of the diffuse light replaces it)*
 - Added exposure compensation of the color camera to the parser (``exposure_compensation``)
+- Added an option to define the absorption and scattering coefficients of the water directly, instead of through the water type (``absorption``, ``scattering``, ``Ocean::SetWaterOptics()``), with parser support
 - Fixed the index count of the drawn meshes (four times too many indices were drawn, read beyond the index buffers)
 - *Reimplemented the bottom tracking of the DVL: the velocity is computed from the velocities measured along the beams, relative to the surfaces they hit, and requires at least three valid beams (previously one beam hitting anything was enough); the altitude is the mean of the beams instead of the shortest one; the velocity noise is added to the beams, which makes the vertical velocity less noisy than the horizontal one*
 - Added an optional maximum incidence angle of the DVL beams (``max_incidence_angle``) and access to the state of each beam (``DVL::IsBeamValid()``, ``GetBeamRange()``, ``GetBeamVelocity()``) and to the level of the velocity noise (``GetVelocityStdDev()``), with parser support

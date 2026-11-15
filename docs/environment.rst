@@ -99,6 +99,12 @@ The following lines of code can be used to achieve the same:
     GetOcean()->AddVelocityField(std::make_unique<sf::Uniform>(sf::Vector3(1.0, 0.0, 0.0)));
     GetOcean()->AddVelocityField(std::make_unique<sf::Jet>(sf::Vector3(0.0, 0.0, 3.0), sf::Vector3(0.0, 1.0, 0.0), 0.2, 2.0));
 
+When images of the real water are available, e.g., of a specific pool, the absorption and scattering coefficients of the red, green and blue light [m\ :sup:`-1`] can be defined directly instead, with the optional attributes ``absorption`` and ``scattering`` of the ``water`` element (or the method ``sf::Ocean::SetWaterOptics()``). They override the values resulting from the water type. The sum of the two is the attenuation of light with the distance, and the scattering coefficient decides how much light the water itself sends towards the camera (veiling light).
+
+.. code-block:: xml
+
+    <water density="1000.0" jerlov="0.2" absorption="0.12 0.03 0.02" scattering="0.010 0.012 0.015"/>
+
 Atmosphere
 ==========
 

@@ -108,6 +108,31 @@ VelocityField* Ocean::GetVelocityField(size_t index)
         return nullptr;
 }
 
+void Ocean::SetWaterOptics(const Vector3& absorption, const Vector3& scattering)
+{
+    if(glOcean_ == nullptr)
+        return;
+    glm::vec3 a = glOcean_->GetLightAbsorption();
+    glm::vec3 b = glOcean_->GetLightScattering();
+    for(int i=0; i<3; ++i)
+    {
+        if(absorption[i] >= Scalar(0)) a[i] = (GLfloat)absorption[i];
+        if(scattering[i] >= Scalar(0)) b[i] = (GLfloat)scattering[i];
+    }
+    glOcean_->SetWaterOptics(a, b);
+}
+
+void Ocean::GetWaterOptics(Vector3& absorption, Vector3& scattering) const
+{
+    absorption = scattering = V0();
+    if(glOcean_ == nullptr)
+        return;
+    glm::vec3 a = glOcean_->GetLightAbsorption();
+    glm::vec3 b = glOcean_->GetLightScattering();
+    absorption = Vector3(a.x, a.y, a.z);
+    scattering = Vector3(b.x, b.y, b.z);
+}
+
 void Ocean::SetWaterType(Scalar jerlov)
 { 
     if(glOcean_ != nullptr)

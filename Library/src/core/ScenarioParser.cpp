@@ -659,6 +659,35 @@ bool ScenarioParser::ParseEnvironment(XMLElement* element)
         std::string waterName = sm_->GetMaterialManager()->CreateFluid("Water", waterDensity, waterViscosity, 1.33); 
         sm_->EnableOcean(wavesHeight, sm_->GetMaterialManager()->GetFluid(waterName));
         sm_->GetOcean()->SetWaterType(jerlov);
+
+        //Optical properties of the water defined directly (override the type of water)
+        if((item = ocean->FirstChildElement("water")) != nullptr)
+        {
+            const char* rgb = nullptr;
+            Vector3 absorption(-1,-1,-1);
+            Vector3 scattering(-1,-1,-1);
+            bool defined = false;
+            if(item->QueryStringAttribute("absorption", &rgb) == XML_SUCCESS)
+            {
+                if(!ParseVector(rgb, absorption) || absorption.x() < Scalar(0) || absorption.y() < Scalar(0) || absorption.z() < Scalar(0))
+                {
+                    log.Print(MessageType::ERROR, "Absorption coefficients of the water not properly defined!");
+                    return false;
+                }
+                defined = true;
+            }
+            if(item->QueryStringAttribute("scattering", &rgb) == XML_SUCCESS)
+            {
+                if(!ParseVector(rgb, scattering) || scattering.x() < Scalar(0) || scattering.y() < Scalar(0) || scattering.z() < Scalar(0))
+                {
+                    log.Print(MessageType::ERROR, "Scattering coefficients of the water not properly defined!");
+                    return false;
+                }
+                defined = true;
+            }
+            if(defined)
+                sm_->GetOcean()->SetWaterOptics(absorption, scattering);
+        }
         sm_->GetOcean()->SetRipples(ripples);
         sm_->GetOcean()->SetConditions(waterTemperature);
         

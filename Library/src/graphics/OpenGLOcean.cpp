@@ -587,6 +587,17 @@ bool OpenGLOcean::GetParticlesEnabled()
     return particlesEnabled_;
 }
 
+void OpenGLOcean::SetWaterOptics(glm::vec3 absorption, glm::vec3 scattering)
+{
+    lightAbsorption_ = glm::max(absorption, glm::vec3(0.f));
+    lightScattering_ = glm::max(scattering, glm::vec3(0.f));
+}
+
+glm::vec3 OpenGLOcean::GetLightAbsorption()
+{
+    return lightAbsorption_;
+}
+
 glm::vec3 OpenGLOcean::GetLightAttenuation()
 {
     return lightAbsorption_ + GetLightScattering();

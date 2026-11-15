@@ -128,6 +128,21 @@ A running simulation can be paused with ``sf::SimulationManager::SetPaused(true)
     while(sim->GetRequestedSteps() > 0)
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
+Repeatable random numbers
+-------------------------
+
+The noise of the sensors and communication devices is generated with random numbers that are different in every run. To make them repeatable, e.g., in automated tests, a seed can be set with the static method ``sf::SimulationManager::SetRandomSeed()``, before the simulation is initialized. All random number generators of the library are then seeded from it when the scenario is built, also after each restart of the scenario.
+
+.. code-block:: cpp
+
+    sf::SimulationManager::SetRandomSeed(42);
+    sf::ConsoleSimulationApp app("Simulator", dataPath, std::move(simulationManager));
+    app.Run();
+
+.. note::
+
+    A simulation is repeatable when it also receives the same inputs in the same steps. It can be ensured by stepping a paused simulation or by using a fixed time step (third argument of the ``Run()`` method), and by enabling the lock-stepped rendering described below when vision sensors are used.
+
 Timing of the vision sensors
 ----------------------------
 

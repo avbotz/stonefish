@@ -237,7 +237,7 @@ void OpenGLOceanParticles::Init()
     //Load textures
     flakeTexture = OpenGLContent::LoadInternalTexture("flake.png", true, true);
 
-    unsigned int seed = (unsigned int)GetTimeInMicroseconds();
+    unsigned int seed = SimulationManager::GenerateRandomSeed();
     std::mt19937 generator(seed);
     std::uniform_int_distribution<int8_t> dist(-127,127);
     glm::uvec3 noiseSize3(noiseSize, noiseSize, noiseSize);

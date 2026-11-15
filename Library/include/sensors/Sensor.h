@@ -118,6 +118,12 @@ namespace sf
 
         //! A deleter method required for the plugin architecture.
         static void DefaultDeleter(Sensor* s);
+
+        //! A static method to seed the random number generator of the sensor noise, shared by all sensors.
+        /*!
+         \param seed the seed of the generator
+         */
+        static void SeedRandomGenerator(unsigned int seed);
         
     protected:
         Scalar freq_;

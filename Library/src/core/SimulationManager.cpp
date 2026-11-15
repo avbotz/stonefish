@@ -34,7 +34,9 @@
 #include "BulletSoftBody/btSoftBodyRigidBodyCollisionConfiguration.h"
 #include "BulletSoftBody/btDefaultSoftBodySolver.h"
 #include "tinyxml2.h"
+#include "comms/USBL.h"
 #include <chrono>
+#include <random>
 #include <thread>
 #include <typeinfo>
 #include <algorithm>
@@ -585,6 +587,40 @@ btSoftMultiBodyDynamicsWorld* SimulationManager::GetDynamicsWorld()
     return dynamicsWorld_.get();
 }
 
+std::atomic<bool> SimulationManager::randomSeeded_{false};
+std::atomic<unsigned int> SimulationManager::randomSeed_{0};
+std::atomic<unsigned int> SimulationManager::randomSeedCounter_{0};
+
+void SimulationManager::SetRandomSeed(unsigned int seed)
+{
+    randomSeed_ = seed;
+    randomSeedCounter_ = 0;
+    randomSeeded_ = true;
+}
+
+void SimulationManager::ClearRandomSeed()
+{
+    randomSeeded_ = false;
+}
+
+bool SimulationManager::GetRandomSeed(unsigned int& seed)
+{
+    seed = randomSeed_;
+    return randomSeeded_;
+}
+
+unsigned int SimulationManager::GenerateRandomSeed()
+{
+    if(!randomSeeded_)
+        return std::random_device{}();
+
+    //Seeds of consecutive generators are spread over the whole range (splitmix32)
+    unsigned int z = randomSeed_ + (++randomSeedCounter_) * 0x9E3779B9u;
+    z = (z ^ (z >> 16)) * 0x85EBCA6Bu;
+    z = (z ^ (z >> 13)) * 0xC2B2AE35u;
+    return z ^ (z >> 16);
+}
+
 void SimulationManager::SetPaused(bool paused)
 {
     paused_ = paused;
@@ -1052,6 +1088,15 @@ void SimulationManager::InitializeScenario()
 void SimulationManager::RestartScenario()
 {
     DestroyScenario();
+
+    //Repeatable random numbers: the scenario is built with the same sequence of seeds every time
+    if(randomSeeded_)
+    {
+        randomSeedCounter_ = 0;
+        Sensor::SeedRandomGenerator(GenerateRandomSeed());
+        USBL::SeedRandomGenerator(GenerateRandomSeed());
+    }
+
     InitializeSolver();
     InitializeScenario();
     BuildScenario(); //Defined by specific application

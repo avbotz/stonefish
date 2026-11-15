@@ -37,6 +37,11 @@ namespace sf
 std::random_device Sensor::randomDevice;
 std::mt19937 Sensor::randomGenerator(randomDevice());
 
+void Sensor::SeedRandomGenerator(unsigned int seed)
+{
+    randomGenerator.seed(seed);
+}
+
 void Sensor::DefaultDeleter(Sensor* s)
 {
     delete s;

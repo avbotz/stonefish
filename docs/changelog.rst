@@ -70,6 +70,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Added exposure compensation of the color camera to the parser (``exposure_compensation``)
 - Fixed the index count of the drawn meshes (four times too many indices were drawn, read beyond the index buffers)
 - Added pausing of the simulation and stepping of a paused simulation by a requested number of steps, as fast as possible (``SimulationManager::SetPaused()``, ``RequestSteps()``)
+- Added a seed for all random number generators of the library (``SimulationManager::SetRandomSeed()``), to make the noise of sensors and communication devices repeatable
 - Added lock-stepped rendering of the vision sensors (``GraphicalSimulationApp::SetLockStep()``): the simulation waits for the renderer, so that each frame shows the state of the simulation at the step in which it was due and no frame is skipped, independently of the speed of the computer
 - The graphical app can render on demand (``renderOnDemand_``): a frame is drawn only when a view is due or there was input
 - Sensor cameras are rendered as they become due, paced by the fastest one: slower cameras and the window are rendered right after its frames, and the window at most every 50 ms while cameras run

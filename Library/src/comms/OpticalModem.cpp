@@ -119,7 +119,7 @@ std::vector<uint8_t> OpticalModem::IntroduceErrors(
     std::vector<uint8_t> erroredData {data};
     
     // Modern C++ random number generation
-    unsigned seed = std::chrono::system_clock::now().time_since_epoch().count();
+    unsigned seed = SimulationManager::GenerateRandomSeed();
     std::mt19937 generator(seed); // Mersenne Twister engine
 
     // Distribution for deciding IF an error occurs at a position

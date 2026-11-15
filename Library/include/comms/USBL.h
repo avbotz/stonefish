@@ -69,6 +69,12 @@ namespace sf
 
         //! A method returning the type of the comm.
         CommType GetType() const;
+        //! A static method to seed the random number generator of the measurement noise, shared by all USBL devices.
+        /*!
+         \param seed the seed of the generator
+         */
+        static void SeedRandomGenerator(unsigned int seed);
+
        
     protected:
         //! A method performing internal comm state update.

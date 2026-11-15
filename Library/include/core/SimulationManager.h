@@ -489,6 +489,26 @@ namespace sf
         //! A method returning the gravity vector.
         Vector3 GetGravity() const;
         
+        //! A static method to make the random numbers used by the simulation (noise of sensors and communication devices, particles) repeatable.
+        //! The generators are seeded when the scenario is built, so it has to be called before the simulation is initialized or restarted.
+        /*!
+         \param seed the seed of the random number generators
+         */
+        static void SetRandomSeed(unsigned int seed);
+
+        //! A static method to go back to random numbers that are different in every run (default).
+        static void ClearRandomSeed();
+
+        //! A static method informing if a seed of the random number generators was set.
+        /*!
+         \param seed a variable to store the seed, if it was set
+         \return true if the seed was set
+         */
+        static bool GetRandomSeed(unsigned int& seed);
+
+        //! A static method returning a seed for a new random number generator: the next one of a repeatable sequence if a seed was set, a random one otherwise.
+        static unsigned int GenerateRandomSeed();
+
         //! A method used to pause the simulation. A paused simulation only advances by the steps requested with RequestSteps().
         /*!
          \param paused a flag specifying if the simulation should be paused
@@ -635,6 +655,9 @@ namespace sf
         // State
         Scalar simulationTime_; // Time of simulation run in seconds
         bool visionSensorsUpdated_; // Vision sensors were updated in the current step
+        static std::atomic<bool> randomSeeded_; // Random numbers are repeatable
+        static std::atomic<unsigned int> randomSeed_; // Seed of the random number generators
+        static std::atomic<unsigned int> randomSeedCounter_; // Number of seeds generated from the seed
         std::atomic<bool> paused_; // Simulation only advances by the requested steps
         std::atomic<unsigned int> requestedSteps_; // Steps of a paused simulation to perform
         uint64_t currentTime_;  // Current system time in us

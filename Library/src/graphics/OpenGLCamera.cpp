@@ -24,6 +24,7 @@
 //
 
 #include "graphics/OpenGLCamera.h"
+#include "core/SimulationManager.h"
 
 #include <random>
 #include "core/GraphicalSimulationApp.h"
@@ -186,7 +187,7 @@ OpenGLCamera::OpenGLCamera(GLint x, GLint y, GLint width, GLint height, glm::vec
         glNamedBufferStorageEXT(aoDataUBO_, sizeof(AOData), NULL, GL_DYNAMIC_STORAGE_BIT);
         
         //Generate random data
-        std::mt19937 rng((unsigned int)GetTimeInMicroseconds());
+        std::mt19937 rng(SimulationManager::GenerateRandomSeed());
         GLfloat numDir = 8; //Keep in sync with GLSL shader!!!
         GLfloat rngMax = (GLfloat)rng.max() + 1.f; 
         

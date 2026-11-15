@@ -30,6 +30,11 @@ namespace sf
     
 std::random_device USBL::randomDevice;
 std::mt19937 USBL::randomGenerator(randomDevice());
+
+void USBL::SeedRandomGenerator(unsigned int seed)
+{
+    randomGenerator.seed(seed);
+}
     
 USBL::USBL(std::string_view uniqueName, uint64_t deviceId, Scalar minVerticalFOVDeg, Scalar maxVerticalFOVDeg, Scalar operatingRange)
            : AcousticModem(uniqueName, deviceId, minVerticalFOVDeg, maxVerticalFOVDeg, operatingRange)

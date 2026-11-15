@@ -40,6 +40,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Fixed real-time simulation freezing when the system clock went backwards or the realtime factor was changed
 - Limited the amount of simulation time advanced in one real-time update, to avoid a spiral of death when physics cannot keep up
 - Fixed crash on exit caused by detached threads of the physics thread pool, and by OpenGL resources released after the graphics context was destroyed
+- Fixed crash on exit caused by the shader of the text printer released after the graphics context was destroyed
 - Fixed friction coefficients used for undefined material pairs
 - Fixed inertia of meshes with wall thickness (shells) and made the computation of principal axes of inertia robust
 - Reimplemented hydrodynamic drag of cables (Morison equation) and fixed excess buoyancy of cable end nodes

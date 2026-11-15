@@ -1068,6 +1068,8 @@ void GraphicalSimulationApp::CleanUp()
         console_->AppendMessage(textLines[i]);
     gui_.reset();
     glPipeline_.reset();
+    OpenGLPrinter::Destroy();
+    GLSLShader::Destroy();
     glDeleteQueries(2, timeQuery_.data());
 
     if(joystick_ != nullptr)

@@ -542,6 +542,39 @@ The color camera is a virtual pinhole camera. The output image is rendered using
 
     robot->AddVisionSensor(std::make_unique<sf::ColorCamera>("Cam", 800, 600, 60.0, 10.0), "Link1", sf::I4());
 
+The image of a real camera differs from the ideal one in ways that matter when the images are used to develop or train vision algorithms. The following optional elements describe the lens and the image sensor of a particular camera. All of them are disabled by default.
+
+1) **Lens** - the distortion of the lens is defined with the coefficients of the plumb bob (Brown-Conrady) model, ``k1``, ``k2``, ``k3`` (radial) and ``p1``, ``p2`` (tangential), the same ones that are estimated by camera calibration tools. The horizontal field of view then defines the focal length of the camera, and the scene is rendered with a field of view that covers the whole distorted image. The ``vignetting`` attribute is the fraction of light lost in the corners of the image. A segmentation camera paired with the camera follows its distortion.
+
+2) **White balance** - fixed ``gains`` of the red, green and blue channels, or automatic white balance (``auto="true"``), which drives the mean color of the image towards gray like consumer cameras do. The gains of the red and blue channels, relative to the green one, do not exceed the ``limit`` (2.0 by default), and they adapt with the ``time_constant`` [s] (1.0 by default). Under water the automatic white balance removes a part of the blue-green cast of the image, which is characteristic for the footage from such cameras.
+
+3) **Noise** - the noise of the image sensor, as a fraction of the full signal: ``read`` is the standard deviation of the noise that does not depend on the signal, and ``shot`` is the standard deviation at full signal of the noise that grows with the square root of the signal. The noise is amplified by the white balance gains, so under water it is the strongest in the red channel.
+
+4) **Motion blur** - when the ``exposure_time`` [s] of the ``rendering`` element is defined, the image is blurred according to the motion of the camera during the exposure. The scene is considered static.
+
+.. code-block:: xml
+
+    <sensor name="Cam" rate="24.0" type="camera">
+        <specs resolution_x="1920" resolution_y="1080" horizontal_fov="70.0"/>
+        <rendering exposure_compensation="-0.5" exposure_time="0.02"/>
+        <lens k1="-0.25" k2="0.06" p1="0.0" p2="0.0" k3="0.0" vignetting="0.3"/>
+        <white_balance auto="true" limit="2.0" time_constant="1.0"/>
+        <noise read="0.004" shot="0.02"/>
+        <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+        <link name="Link1"/>
+    </sensor>
+
+.. code-block:: cpp
+
+    std::unique_ptr<sf::ColorCamera> cam = std::make_unique<sf::ColorCamera>("Cam", 1920, 1080, 70.0, 24.0);
+    cam->SetExposureCompensation(-0.5);
+    cam->SetExposureTime(0.02);
+    cam->SetDistortion(-0.25, 0.06, 0.0, 0.0, 0.0);
+    cam->SetVignetting(0.3);
+    cam->SetAutoWhiteBalance(2.0, 1.0); // or cam->SetWhiteBalance(sf::Vector3(1.6, 1.0, 0.8));
+    cam->SetNoise(0.004, 0.02);
+    robot->AddVisionSensor(std::move(cam), "Link1", sf::I4());
+
 Depth camera
 ------------
 

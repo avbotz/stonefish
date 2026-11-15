@@ -24,6 +24,7 @@
 //
 
 #include "graphics/OpenGLSegmentationCamera.h"
+#include "graphics/OpenGLRealCamera.h"
 
 #include "core/GraphicalSimulationApp.h"
 #include "entities/SolidEntity.h"
@@ -303,6 +304,18 @@ void OpenGLSegmentationCamera::ComputeOutput(std::vector<Renderable>& objects, O
     OpenGLState::BindTexture(TEX_POSTPROCESS1, GL_TEXTURE_2D, renderSegTex_[0]);
     flipShader->Use();
     flipShader->SetUniform("texSource", TEX_POSTPROCESS1);
+    //An image rendered with the projection of a paired camera is resampled like its image, when its lens has distortion
+    glm::vec2 tanHalfFov(0.f);
+    GLfloat renderScale = 0.f;
+    glm::vec3 radial(0.f);
+    glm::vec2 tangential(0.f);
+    if(pairedView_ != nullptr && pairedView_->GetType() == ViewType::CAMERA 
+       && static_cast<OpenGLRealCamera*>(pairedView_)->HasDistortion())
+        static_cast<OpenGLRealCamera*>(pairedView_)->GetDistortion(tanHalfFov, renderScale, radial, tangential);
+    flipShader->SetUniform("tanHalfFov", tanHalfFov);
+    flipShader->SetUniform("renderScale", renderScale);
+    flipShader->SetUniform("radialDistortion", radial);
+    flipShader->SetUniform("tangentialDistortion", tangential);
     static_cast<GraphicalSimulationApp*>(SimulationApp::GetApp())->GetGlPipeline()->GetContent()->DrawSAQ();
     
     //Color mapped segmentation display
@@ -376,6 +389,10 @@ void OpenGLSegmentationCamera::Init()
 
     flipShader = std::make_unique<GLSLShader>("uintVerticalFlip.frag");
     flipShader->AddUniform("texSource", ParameterType::INT);
+    flipShader->AddUniform("tanHalfFov", ParameterType::VEC2);
+    flipShader->AddUniform("renderScale", ParameterType::FLOAT);
+    flipShader->AddUniform("radialDistortion", ParameterType::VEC3);
+    flipShader->AddUniform("tangentialDistortion", ParameterType::VEC2);
 }
 
 void OpenGLSegmentationCamera::Destroy()

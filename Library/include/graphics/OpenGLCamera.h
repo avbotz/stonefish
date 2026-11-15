@@ -285,6 +285,7 @@ namespace sf
         glm::vec2 histogramRange_;
         GLuint exposureTex_;
         GLfloat exposureComp_;
+        glm::vec3 whiteBalance_; //Gains of the color channels applied before tone mapping
         bool autoExposure_;
 		bool toneMapping_;
         bool antiAliasing_;

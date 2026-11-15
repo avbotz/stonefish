@@ -24,6 +24,7 @@ layout(location = 0) out vec4 fragColor;
 uniform sampler2D texSource;
 uniform sampler2D texExposure;
 uniform float exposureComp;
+uniform vec3 whiteBalance; //Gains of the color channels
 
 #define RGB_TO_LUM vec3(0.2125, 0.7154, 0.0721)
 
@@ -186,7 +187,7 @@ void main(void)
     float exposure = clamp(texelFetch(texExposure, ivec2(0,0), 0).r, 0.0, 0.0004);
     //Tone mapping
     vec3 color = texture(texSource, texcoord).rgb; 
-    color = ACESFitted(exposure * exposureComp * color); //Filmic tonemapping (scene-referred linear -> display-referred linear)
+    color = ACESFitted(exposure * exposureComp * whiteBalance * color); //Filmic tonemapping (scene-referred linear -> display-referred linear)
     color = accurateLinearToSRGB(color); //Display encoding (gamma correction)
     //Saturation bump-up
     vec3 hsv = rgbToHsv(color);

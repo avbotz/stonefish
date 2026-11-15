@@ -46,6 +46,7 @@ OpenGLCamera::OpenGLCamera(GLint x, GLint y, GLint width, GLint height, glm::vec
     near_ = range.x;
     far_ = range.y;
     exposureComp_ = 0.f;
+    whiteBalance_ = glm::vec3(1.f);
 	autoExposure_ = true;
 	toneMapping_ = true;
     antiAliasing_ = false;
@@ -811,6 +812,7 @@ void OpenGLCamera::DrawLDR(GLuint destinationFBO, bool updated)
             shaders["tonemapping2"]->SetUniform("texSource", TEX_POSTPROCESS1);
             shaders["tonemapping2"]->SetUniform("texExposure", TEX_POSTPROCESS2);
             shaders["tonemapping2"]->SetUniform("exposureComp", (GLfloat)powf(2.f,exposureComp_));
+            shaders["tonemapping2"]->SetUniform("whiteBalance", whiteBalance_);
             static_cast<GraphicalSimulationApp*>(SimulationApp::GetApp())->GetGlPipeline()->GetContent()->DrawSAQ();
             OpenGLState::BindFramebuffer(0);
 
@@ -837,6 +839,7 @@ void OpenGLCamera::DrawLDR(GLuint destinationFBO, bool updated)
             shaders["tonemapping2"]->SetUniform("texSource", TEX_POSTPROCESS1);
             shaders["tonemapping2"]->SetUniform("texExposure", TEX_POSTPROCESS2);
             shaders["tonemapping2"]->SetUniform("exposureComp", (GLfloat)powf(2.f,exposureComp_));
+            shaders["tonemapping2"]->SetUniform("whiteBalance", whiteBalance_);
             static_cast<GraphicalSimulationApp*>(SimulationApp::GetApp())->GetGlPipeline()->GetContent()->DrawSAQ();
             OpenGLState::BindFramebuffer(0);
             OpenGLState::UnbindTexture(TEX_POSTPROCESS2);   
@@ -880,6 +883,7 @@ void OpenGLCamera::Init(const RenderSettings& rSettings)
     shaders["tonemapping2"]->AddUniform("texSource", ParameterType::INT);
     shaders["tonemapping2"]->AddUniform("texExposure", ParameterType::INT);
     shaders["tonemapping2"]->AddUniform("exposureComp", ParameterType::FLOAT);
+    shaders["tonemapping2"]->AddUniform("whiteBalance", ParameterType::VEC3);
     
     /////Linear depth////
     shaders["depth_linearize"] = std::make_unique<GLSLShader>("depthLinearize.frag");
@@ -1010,6 +1014,25 @@ void OpenGLCamera::Init(const RenderSettings& rSettings)
     //Real camera
     shaders["flip"] = std::make_unique<GLSLShader>("verticalFlip.frag");
     shaders["flip"]->AddUniform("texSource", ParameterType::INT);
+
+    shaders["sensor"] = std::make_unique<GLSLShader>("cameraSensor.frag");
+    shaders["sensor"]->AddUniform("texSource", ParameterType::INT);
+    shaders["sensor"]->AddUniform("tanHalfFov", ParameterType::VEC2);
+    shaders["sensor"]->AddUniform("renderScale", ParameterType::FLOAT);
+    shaders["sensor"]->AddUniform("radialDistortion", ParameterType::VEC3);
+    shaders["sensor"]->AddUniform("tangentialDistortion", ParameterType::VEC2);
+    shaders["sensor"]->AddUniform("vignetting", ParameterType::FLOAT);
+    shaders["sensor"]->AddUniform("noise", ParameterType::VEC2);
+    shaders["sensor"]->AddUniform("whiteBalance", ParameterType::VEC3);
+    shaders["sensor"]->AddUniform("seed", ParameterType::VEC3);
+
+    shaders["motion_blur"] = std::make_unique<GLSLShader>("cameraMotionBlur.frag");
+    shaders["motion_blur"]->AddUniform("texSource", ParameterType::INT);
+    shaders["motion_blur"]->AddUniform("texLinearDepth", ParameterType::INT);
+    shaders["motion_blur"]->AddUniform("tanHalfFov", ParameterType::VEC2);
+    shaders["motion_blur"]->AddUniform("translation", ParameterType::VEC3);
+    shaders["motion_blur"]->AddUniform("rotation", ParameterType::VEC3);
+    shaders["motion_blur"]->AddUniform("viewportSize", ParameterType::VEC2);
 }
 
 void OpenGLCamera::Destroy()

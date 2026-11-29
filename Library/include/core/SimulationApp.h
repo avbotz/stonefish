@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <atomic>
 #include "StonefishCommon.h"
 #include "core/Console.h"
 #include "utils/ThreadPool.hpp"
@@ -134,6 +135,9 @@ namespace sf
         virtual void Init();
         virtual void LoopInternal() = 0;
         virtual void CleanUp();
+
+        //! A method that makes the application finish. It can be called from any thread, also while the simulation is running:
+        //! the simulation is stopped before the scenario is destroyed.
         virtual void Quit();
         
         virtual void InitializeSimulation();
@@ -142,7 +146,7 @@ namespace sf
         uint64_t startTime_;
         bool autostep_;
         Scalar timeStep_;
-        SimulationState state_;
+        std::atomic<SimulationState> state_; //Changed by the main thread and by Quit(), read by the simulation thread
         unsigned int maxPhysicsThreads_;
         std::unique_ptr<ThreadPool> physicsThreadPool_;
 

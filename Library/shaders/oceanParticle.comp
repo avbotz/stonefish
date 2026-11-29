@@ -60,7 +60,7 @@ void main()
         velOpacity[pid].xyz -= velOpacity[pid].xyz * drag;
 
         //Add currents influence
-        for(uint i=0; i<numCurrents; ++i)
+        for(uint i=0; i<min(numCurrents, uint(MAX_OCEAN_CURRENTS)); ++i)
         {
             vec3 dir = vec3(1.0,0.0,0.0);
             float vel = 0.0;

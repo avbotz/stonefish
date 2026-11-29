@@ -133,6 +133,12 @@ namespace sf
          \param m drawing mode
          */
         void SetDrawingMode(DrawingMode m);
+
+        //! A method returning the current drawing mode.
+        DrawingMode GetDrawingMode() const;
+
+        //! A method returning the position of the eye of the current view.
+        glm::vec3 GetEyePosition() const;
         
         //! A method to set current view.
         /*!
@@ -285,11 +291,12 @@ namespace sf
          \param specular the specular strength
          \param shininess the shininess factor
          \param reflectivity the amount of reflection
-         \param albedoTexturePath a path to the texture file specifying albedo color
+         \param albedoTexturePath a path to the texture file specifying albedo color (its alpha channel multiplies the opacity)
+         \param opacity the fraction of the light coming from behind that the surface blocks (1 = opaque)
          \return the actual name of the created look
          */
         std::string CreateSimpleLook(std::string_view name, glm::vec3 rgbColor, GLfloat specular, GLfloat shininess, 
-            GLfloat reflectivity = 0.f, std::string_view albedoTexturePath = "");
+            GLfloat reflectivity = 0.f, std::string_view albedoTexturePath = "", GLfloat opacity = 1.f);
         
         //! A method to create a new physical look.
         /*!
@@ -298,15 +305,16 @@ namespace sf
          \param roughness the roughness of the surface
          \param metalness the amount of metal look
          \param relfectivity the amount of reflection
-         \param albedoTexturePath a path to the texture file specifying albedo color
+         \param albedoTexturePath a path to the texture file specifying albedo color (its alpha channel multiplies the opacity)
          \param normalMapPath a path to the texture file specifying surface normal (bump mapping)
          \param temperatureMapPath a path to the texture file specifying surface temperature
          \param temperatureRange a pair of values specifying the temperature range represented by the thermal map
+         \param opacity the fraction of the light coming from behind that the surface blocks (1 = opaque)
          \return the actual name of the created look
          */
         std::string CreatePhysicalLook(std::string_view name, glm::vec3 rgbColor, GLfloat roughness, GLfloat metalness = 0.f, 
             GLfloat reflectivity = 0.f, std::string_view albedoTexturePath = "", std::string_view normalMapPath = "", 
-            std::string_view temperatureMapPath = "", glm::vec2 temperatureRange = glm::vec2(20.f));
+            std::string_view temperatureMapPath = "", glm::vec2 temperatureRange = glm::vec2(20.f), GLfloat opacity = 1.f);
         
         //! A method to use a look.
         /*!
@@ -322,6 +330,24 @@ namespace sf
          \param radius the radius of the cable
          */
         void UseCableLook(const Look& look, GLfloat radius);
+
+        //! A method informing if a look is transparent: its surfaces are drawn blended with what is behind them.
+        /*!
+         \param lookId the id of the graphical material
+         \param texturable a flag determining if the object rendered is texturable
+         */
+        bool IsLookTransparent(int lookId, bool texturable) const;
+
+        //! A method to set up the alpha test of a shader which draws surfaces without blending them: a surface is drawn
+        //! where its opacity is at least MIN_VISIBLE_OPACITY. The shader has to be in use and define the uniform "alphaCutoff",
+        //! the minimum alpha of the albedo texture (0 = not tested), sampled from the texture unit TEX_MAT_ALBEDO.
+        /*!
+         \param shader a pointer to the shader
+         \param objectId the id of the graphical object
+         \param lookId the id of the graphical material
+         \return false if no part of the object is to be drawn
+         */
+        bool UseAlphaTest(GLSLShader* shader, int objectId, int lookId);
 
         //! A method returning a pointer to a view.
         /*!
@@ -380,6 +406,16 @@ namespace sf
         static GLuint LoadTexture(std::string_view filename, bool srgb = true, bool alpha = false, 
             GLfloat anisotropy = 0.f, bool internal = false);
         
+        //! A static method to load an albedo texture. The alpha channel of the image is loaded if it has texels that are
+        //! not opaque, with the color premultiplied by it.
+        /*!
+         \param filename path to the texture file
+         \param anisotropy defines maximum anisotropic filtering
+         \param hasAlpha a reference to a variable that will inform if the texture has texels that are not opaque
+         \return the id of the loaded texture
+         */
+        static GLuint LoadAlbedoTexture(std::string_view filename, GLfloat anisotropy, bool& hasAlpha);
+
         //! A static method to load an internal texture.
         /*!
          \param filename the name of the texture file

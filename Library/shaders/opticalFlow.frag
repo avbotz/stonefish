@@ -20,11 +20,14 @@
 #version 330
 
 in vec4 fragPos;
+in vec2 texCoord;
 in float logz;
 
 layout(location = 0) out vec2 fragColor;
 
 uniform float FC;
+uniform sampler2D texAlbedo;
+uniform float alphaCutoff; //Minimum alpha of the texture for the surface to be seen (0 = not tested)
 
 //Camera properties
 uniform mat3 VR; // View rotation matrix
@@ -42,6 +45,10 @@ uniform vec3 w_c; // Angular velocity of camera
 
 void main()
 {	
+	//Parts of the surface that are mostly transparent are not seen
+	if(alphaCutoff > 0.0 && texture(texAlbedo, texCoord).a < alphaCutoff)
+		discard;
+
 	//Logarithmic z-buffer correction
 	gl_FragDepth = log2(logz) * FC;
     

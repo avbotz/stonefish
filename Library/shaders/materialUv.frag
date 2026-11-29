@@ -26,7 +26,7 @@ in vec4 fragPos;
 in vec3 eyeSpaceNormal;
 in float logz;
 
-layout(location = 0) out vec3 fragColor;
+layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragNormal;
 
 uniform vec3 eyePos;
@@ -34,6 +34,7 @@ uniform vec3 viewDir;
 uniform float FC;
 uniform vec4 color;
 uniform float reflectivity;
+uniform float opacity;
 uniform sampler2D texAlbedo;
 uniform sampler2D texNormal;
 uniform bool enableAlbedoTex;
@@ -65,6 +66,7 @@ void main()
 	if(enableAlbedoTex)
 	{
 		vec4 texColor = texture(texAlbedo, texCoord);
+		texColor.rgb /= max(texColor.a, 1e-4); //Color is stored premultiplied by alpha
 		albedo = vec4(mix(color.rgb, texColor.rgb, color.a), texColor.a);
 	}
 	if(enableNormalTex)
@@ -73,29 +75,33 @@ void main()
 		N = N * 2.0 - 1.0;
 		N = normalize(TBN * N);	
 	}
+	if(!gl_FrontFacing) N = -N; //Back faces are only drawn for transparent surfaces
 	
+	//A transparent surface diffuses a fraction of the light only, while it reflects as much as an opaque one
+	vec3 diffuse = albedo.rgb * opacity;
+
 	//1. Direct lighting
 	//Ambient
 	vec3 center = vec3(0.0, 0.0, planetRadiusInUnits);
 	vec3 posSky = vec3(P.xy/atmLengthUnitInMeters, clamp(P.z/atmLengthUnitInMeters, -100000.0/atmLengthUnitInMeters, -0.5/atmLengthUnitInMeters));
 	vec3 skyIlluminance;
     vec3 sunIlluminance = GetSunAndSkyIlluminance(posSky - center, N, sunDirection, skyIlluminance);
-    fragColor = AmbientShadingModel(N, toEye, skyIlluminance, albedo.rgb);
+    fragColor.rgb = AmbientShadingModel(N, toEye, skyIlluminance, diffuse);
 	
 	//Sun (illuminance converted to normal incidence, the cosine law is applied by the shading model)
-	fragColor += SunContribution(P, N, toEye, albedo.rgb, sunIlluminance/max(dot(N, sunDirection), 1e-6));
+	fragColor.rgb += SunContribution(P, N, toEye, diffuse, sunIlluminance/max(dot(N, sunDirection), 1e-6));
 	
-	fragColor = fragColor/whitePoint; //Color correction and normalization
+	fragColor.rgb = fragColor.rgb/whitePoint; //Color correction and normalization
 	
 	//Point lights
 	for(int i=0; i<numPointLights; ++i)
-		fragColor += PointLightContribution(i, P, N, toEye, albedo.rgb).rgb;
+		fragColor.rgb += PointLightContribution(i, P, N, toEye, diffuse).rgb;
 	//Spot lights
 	for(int i=0; i<numSpotLights; ++i)
-		fragColor += SpotLightContribution(i, P, N, toEye, albedo.rgb).rgb;
+		fragColor.rgb += SpotLightContribution(i, P, N, toEye, diffuse).rgb;
 	
-	//2. Apply transparency
-	fragColor *= albedo.a;
+	//2. Transparency (color premultiplied by the alpha of the texture, which is the coverage of the surface)
+	fragColor = vec4(fragColor.rgb * albedo.a, albedo.a * opacity);
 
 	//Normal
 	fragNormal = vec4(normalize(eyeSpaceNormal) * 0.5 + 0.5, reflectivity);

@@ -20,8 +20,10 @@
 #version 330
 
 layout(location = 0) in vec3 vt;
+layout(location = 2) in vec2 uv;
 
 out vec4 fragPos;
+out vec2 texCoord;
 out float logz;
 
 uniform mat4 MVP;
@@ -31,6 +33,7 @@ uniform float FC;
 void main()
 {
 	fragPos = M * vec4(vt, 1.0);
+	texCoord = uv;
 	gl_Position = MVP * vec4(vt, 1.0); 
     gl_Position.z = log2(max(1e-6, 1.0 + gl_Position.w)) * 2.0 * FC - 1.0;
     logz = 1.0 + gl_Position.w;

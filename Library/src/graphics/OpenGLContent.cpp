@@ -229,6 +229,14 @@ OpenGLContent::OpenGLContent()
 
     basicShaders_["shadow"] = std::make_unique<GLSLShader>("shadow.frag", "shadow.vert");
     basicShaders_["shadow"]->AddUniform("MVP", ParameterType::MAT4);
+
+    basicShaders_["shadow_alpha"] = std::make_unique<GLSLShader>("shadowAlpha.frag", "shadowAlpha.vert");
+    basicShaders_["shadow_alpha"]->AddUniform("MVP", ParameterType::MAT4);
+    basicShaders_["shadow_alpha"]->AddUniform("texAlbedo", ParameterType::INT);
+    basicShaders_["shadow_alpha"]->AddUniform("alphaCutoff", ParameterType::FLOAT);
+    basicShaders_["shadow_alpha"]->Use();
+    basicShaders_["shadow_alpha"]->SetUniform("texAlbedo", TEX_MAT_ALBEDO);
+    OpenGLState::UseProgram(0);
     
     //-----MATERIALS-----
     std::vector<std::string> shadingAlgorithms;
@@ -252,7 +260,7 @@ OpenGLContent::OpenGLContent()
     GLuint materialUFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "materialU.frag", "", &compiled);
 	GLuint materialUUvFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "materialUUv.frag", "", &compiled);
     GLuint oceanFlatFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "oceanSurfaceFlat.glsl", "", &compiled);
-    GLuint oceanWavesFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "oceanSurface.glsl", "", &compiled);
+    GLuint oceanWavesFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "oceanSurface.glsl", "#version 330\n", &compiled);
     GLuint oceanOpticsFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "oceanOptics.frag", "", &compiled);
     GLuint materialTFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "materialT.frag", "", &compiled);
     GLuint materialTUvFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "materialTUv.frag", "", &compiled);
@@ -397,6 +405,8 @@ OpenGLContent::OpenGLContent()
             shader->AddUniform("eyePos", ParameterType::VEC3);
             shader->AddUniform("viewDir", ParameterType::VEC3);
             shader->AddUniform("color", ParameterType::VEC4);
+            shader->AddUniform("opacity", ParameterType::FLOAT); //Not in the temperature shaders
+            shader->AddUniform("alphaCutoff", ParameterType::FLOAT); //Only in the textured temperature shader
             shader->AddUniform("spotLightsDepthMap", ParameterType::INT);
             shader->AddUniform("spotLightsShadowMap", ParameterType::INT);
             shader->AddUniform("sunShadowMap", ParameterType::INT);
@@ -653,6 +663,16 @@ void OpenGLContent::SetDrawingMode(DrawingMode m)
     mode_ = m;
 }
 
+DrawingMode OpenGLContent::GetDrawingMode() const
+{
+    return mode_;
+}
+
+glm::vec3 OpenGLContent::GetEyePosition() const
+{
+    return eyePos_;
+}
+
 void OpenGLContent::BindBaseVertexArray()
 {
     OpenGLState::BindVertexArray(baseVertexArray_);
@@ -858,8 +878,13 @@ void OpenGLContent::DrawObject(int objectId, int lookId, const glm::mat4& M)
     {
         case DrawingMode::SHADOW:
         {
-            basicShaders_["shadow"]->Use();
-            basicShaders_["shadow"]->SetUniform("MVP", viewProjection_*M);
+            //Surfaces that are mostly transparent are not drawn
+            bool alphaTest = lookId >= 0 && lookId < (int)looks_.size() && looks_[lookId].albedoAlpha && objects_[objectId].texturable;
+            GLSLShader* shader = basicShaders_[alphaTest ? "shadow_alpha" : "shadow"].get();
+            shader->Use();
+            if(!UseAlphaTest(shader, objectId, lookId))
+                return;
+            shader->SetUniform("MVP", viewProjection_*M);
         }
         break;
         
@@ -875,6 +900,10 @@ void OpenGLContent::DrawObject(int objectId, int lookId, const glm::mat4& M)
         case DrawingMode::UNDERWATER:
         case DrawingMode::TEMPERATURE:
         {
+            //The thermal camera does not see the surfaces that are mostly transparent
+            if(mode_ == DrawingMode::TEMPERATURE && lookId >= 0 && GetLook(lookId).opacity < MIN_VISIBLE_OPACITY)
+                return;
+
             if(lookId < 0)
                 UseLook(GetLook(looks_.size()-1), false, M); // Use default look
             else
@@ -1080,6 +1109,7 @@ void OpenGLContent::UseLook(const Look& look, bool texturable, const glm::mat4& 
                 shader->SetUniform("shininess", look.params[1]);
                 shader->SetUniform("reflectivity", glm::min(look.reflectivity, 0.99f)); //Maximum reserved for the water surface
                 shader->SetUniform("color", glm::vec4(look.color.rgb, 1.f));
+                shader->SetUniform("opacity", look.opacity);
             }
             break;
             
@@ -1089,6 +1119,7 @@ void OpenGLContent::UseLook(const Look& look, bool texturable, const glm::mat4& 
                 shader->SetUniform("metallic", look.params[1]);
                 shader->SetUniform("reflectivity", glm::min(look.reflectivity, 0.99f)); //Maximum reserved for the water surface
                 shader->SetUniform("color", glm::vec4(look.color.rgb, 1.f));
+                shader->SetUniform("opacity", look.opacity);
             }
             break;
         }
@@ -1131,6 +1162,8 @@ void OpenGLContent::UseLook(const Look& look, bool texturable, const glm::mat4& 
                     OpenGLState::UnbindTexture(TEX_MAT_TEMPERATURE);
                 }
                 shader->SetUniform("temperatureRange", look.temperatureRange);
+                //The thermal camera does not see the parts of the surface that are mostly transparent
+                shader->SetUniform("alphaCutoff", look.albedoTexture > 0 && look.albedoAlpha ? MIN_VISIBLE_OPACITY/look.opacity : 0.f);
             }
         }
         else
@@ -1198,6 +1231,7 @@ void OpenGLContent::UseCableLook(const Look& look, GLfloat radius)
     shader->SetUniform("cableRadius", radius);
     shader->SetUniform("eyePos", eyePos_);
     shader->SetUniform("viewDir", viewDir_);
+    shader->SetUniform("clipPlane", clipPlane_);
 
     if(updateMaterial)
     {
@@ -1210,6 +1244,7 @@ void OpenGLContent::UseCableLook(const Look& look, GLfloat radius)
                 shader->SetUniform("shininess", look.params[1]);
                 shader->SetUniform("reflectivity", glm::min(look.reflectivity, 0.99f)); //Maximum reserved for the water surface
                 shader->SetUniform("color", glm::vec4(look.color.rgb, 1.f));
+                shader->SetUniform("opacity", look.opacity);
             }
             break;
             
@@ -1219,6 +1254,7 @@ void OpenGLContent::UseCableLook(const Look& look, GLfloat radius)
                 shader->SetUniform("metallic", look.params[1]);
                 shader->SetUniform("reflectivity", glm::min(look.reflectivity, 0.99f)); //Maximum reserved for the water surface
                 shader->SetUniform("color", glm::vec4(look.color.rgb, 1.f));
+                shader->SetUniform("opacity", look.opacity);
             }
             break;
         }
@@ -1290,6 +1326,9 @@ unsigned int OpenGLContent::BuildObject(Mesh* mesh)
     glGenBuffers(1, &obj.vboIndex);
     obj.faceCount = (GLsizei)mesh->faces.size();
     obj.texturable = false;
+    glm::vec3 aabbMin, aabbMax;
+    AABB(mesh, aabbMin, aabbMax);
+    obj.center = (aabbMin + aabbMax)/2.f;
     
     OpenGLState::BindVertexArray(obj.vao);	
     glEnableVertexAttribArray(0); //Position
@@ -1344,32 +1383,34 @@ size_t OpenGLContent::BuildCable(size_t numNodes)
 }
 
 std::string OpenGLContent::CreateSimpleLook(std::string_view name, glm::vec3 rgbColor, GLfloat specular, GLfloat shininess, 
-                                            GLfloat reflectivity, std::string_view albedoTexturePath)
+                                            GLfloat reflectivity, std::string_view albedoTexturePath, GLfloat opacity)
 {
     Look look;
     look.name = lookNameManager_.AddName(name);
     look.type = LookType::SIMPLE;
     look.color.rgb = rgbColor;
     look.reflectivity = reflectivity;
+    look.opacity = clamp(opacity, 0.f, 1.f);
     look.params.push_back(specular);
     look.params.push_back(shininess);
-    if(albedoTexturePath != "") look.albedoTexture = LoadTexture(albedoTexturePath);
+    if(albedoTexturePath != "") look.albedoTexture = LoadAlbedoTexture(albedoTexturePath, 0.f, look.albedoAlpha);
     looks_.push_back(look);
     return look.name;
 }
 
 std::string OpenGLContent::CreatePhysicalLook(std::string_view name, glm::vec3 rgbColor, GLfloat roughness, GLfloat metalness, 
                                               GLfloat reflectivity, std::string_view albedoTexturePath, std::string_view normalMapPath, 
-                                              std::string_view temperatureMapPath, glm::vec2 temperatureRange)
+                                              std::string_view temperatureMapPath, glm::vec2 temperatureRange, GLfloat opacity)
 {
     Look look;
     look.name = lookNameManager_.AddName(name);
     look.type = LookType::PHYSICAL;
     look.color.rgb = rgbColor;
     look.reflectivity = reflectivity;
+    look.opacity = clamp(opacity, 0.f, 1.f);
     look.params.push_back(roughness);
     look.params.push_back(metalness);
-    if(albedoTexturePath != "") look.albedoTexture = LoadTexture(albedoTexturePath, true, false, maxAnisotropy_);
+    if(albedoTexturePath != "") look.albedoTexture = LoadAlbedoTexture(albedoTexturePath, maxAnisotropy_, look.albedoAlpha);
     if(normalMapPath != "") look.normalMap = LoadTexture(normalMapPath, false);
     if(temperatureMapPath != "") look.temperatureMap = LoadTexture(temperatureMapPath, false);
     look.temperatureRange = temperatureRange;
@@ -1445,6 +1486,32 @@ bool OpenGLContent::HasReflectiveLooks()
 {
     return std::any_of(looks_.begin(), looks_.end(), [](const Look& l) { return l.reflectivity > 0.f; });
 }
+
+bool OpenGLContent::IsLookTransparent(int lookId, bool texturable) const
+{
+    if(lookId < 0 || lookId >= (int)looks_.size())
+        return false;
+    return looks_[lookId].opacity < 1.f || (looks_[lookId].albedoAlpha && texturable);
+}
+
+bool OpenGLContent::UseAlphaTest(GLSLShader* shader, int objectId, int lookId)
+{
+    GLfloat alphaCutoff = 0.f;
+    if(lookId >= 0 && lookId < (int)looks_.size())
+    {
+        const Look& look = looks_[lookId];
+        if(look.opacity < MIN_VISIBLE_OPACITY)
+            return false;
+        if(look.albedoAlpha && objectId >= 0 && objectId < (int)objects_.size() && objects_[objectId].texturable)
+        {
+            alphaCutoff = MIN_VISIBLE_OPACITY/look.opacity;
+            OpenGLState::BindTexture(TEX_MAT_ALBEDO, GL_TEXTURE_2D, look.albedoTexture);
+            currentLookName_ = ""; //The texture of the look in use was replaced
+        }
+    }
+    shader->SetUniform("alphaCutoff", alphaCutoff);
+    return true;
+}
     
 //Static methods
 GLuint OpenGLContent::LoadTexture(std::string_view filename, bool srgb, bool alpha, GLfloat anisotropy, bool internal)
@@ -1497,6 +1564,67 @@ GLuint OpenGLContent::LoadTexture(std::string_view filename, bool srgb, bool alp
     
     stbi_image_free(dataBuffer);
     
+    return texture;
+}
+
+GLuint OpenGLContent::LoadAlbedoTexture(std::string_view filename, GLfloat anisotropy, bool& hasAlpha)
+{
+    hasAlpha = false;
+    std::string path(filename);
+    int width, height, channels;
+    if(stbi_info(path.c_str(), &width, &height, &channels) == 0 || channels % 2 == 1) //No alpha channel (or failing to load)
+        return LoadTexture(filename, true, false, anisotropy);
+
+    stbi_set_flip_vertically_on_load(true);
+    unsigned char* dataBuffer = stbi_load(path.c_str(), &width, &height, &channels, 4);
+    if(dataBuffer == NULL)
+    {
+        cError("Failed to load texture from: %s", path.c_str());
+        return 0;
+    }
+    size_t numTexels = (size_t)width * (size_t)height;
+    for(size_t i=0; i<numTexels && !hasAlpha; ++i)
+        hasAlpha = dataBuffer[i*4+3] < 255;
+
+    if(hasAlpha)
+    {
+        //Color is premultiplied by alpha, in linear space, so that the color of the transparent texels, which is arbitrary,
+        //does not bleed into their neighbours when the texture is filtered
+        GLfloat toLinear[256];
+        for(int i=0; i<256; ++i)
+        {
+            GLfloat c = i/255.f;
+            toLinear[i] = c <= 0.04045f ? c/12.92f : powf((c + 0.055f)/1.055f, 2.4f);
+        }
+        for(size_t i=0; i<numTexels; ++i)
+        {
+            if(dataBuffer[i*4+3] == 255)
+                continue;
+            GLfloat a = dataBuffer[i*4+3]/255.f;
+            for(size_t h=0; h<3; ++h)
+            {
+                GLfloat c = toLinear[dataBuffer[i*4+h]] * a;
+                c = c <= 0.0031308f ? c * 12.92f : 1.055f * powf(c, 1.f/2.4f) - 0.055f;
+                dataBuffer[i*4+h] = (unsigned char)(c * 255.f + 0.5f);
+            }
+        }
+    }
+    cInfo("Loaded texture from: %s", path.c_str());
+
+    GLuint texture;
+    glGenTextures(1, &texture);
+    OpenGLState::BindTexture(TEX_BASE, GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, hasAlpha ? GL_SRGB8_ALPHA8 : GL_SRGB8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, dataBuffer);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if(anisotropy > 0.f)
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, anisotropy);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    OpenGLState::UnbindTexture(TEX_BASE);
+    stbi_image_free(dataBuffer);
+
     return texture;
 }
 

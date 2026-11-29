@@ -33,6 +33,7 @@ uniform mat3 N;
 uniform mat3 MV;
 uniform float FC;
 uniform float cableRadius;
+uniform vec4 clipPlane; //World-space clipping plane (used when rendering reflections)
 
 out vec3 normal;
 out vec4 fragPos;
@@ -75,6 +76,7 @@ void main() {
         vec3 bitangent = cross(normal, tangent);
         TBN = mat3(tangent, bitangent, normal);
         fragPos = M * vec4(vt, 1.0);
+        gl_ClipDistance[0] = dot(clipPlane, fragPos);
         gl_Position = MVP * vec4(vt, 1.0);
         gl_Position.z = log2(max(1e-6, 1.0 + gl_Position.w)) * 2.0 * FC - 1.0;
         logz = 1.0 + gl_Position.w;
@@ -89,6 +91,7 @@ void main() {
         bitangent = cross(normal, tangent);
         TBN = mat3(tangent, bitangent, normal);
         fragPos = M * vec4(vt, 1.0);
+        gl_ClipDistance[0] = dot(clipPlane, fragPos);
         gl_Position = MVP * vec4(vt, 1.0);
         gl_Position.z = log2(max(1e-6, 1.0 + gl_Position.w)) * 2.0 * FC - 1.0;
         logz = 1.0 + gl_Position.w;

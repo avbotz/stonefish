@@ -77,8 +77,13 @@ namespace sf
 		 */
         void AddToSelectedDrawingQueue(const std::vector<Renderable>& r);
 		
-        //! A method that draws all normal objects.
+        //! A method that draws all normal objects. Where they are shaded (drawing modes FULL and UNDERWATER), or only their
+        //! depth is drawn (FLAT), the objects with transparent looks are left out, to be drawn with DrawTransparentObjects().
         void DrawObjects();
+
+        //! A method that draws the objects with transparent looks, blended with what was drawn before, from the farthest
+        //! to the closest one to the eye of the current view. They are tested against the depth buffer but not written to it.
+        void DrawTransparentObjects();
 		
 		//! A method that draws all lights.
 		void DrawLights();
@@ -142,12 +147,14 @@ namespace sf
         
     private:
         void PerformDrawingQueueCopy(SimulationManager* sim, std::vector<unsigned int>& dueViews);
+        void DrawRenderable(const Renderable& r);
         void DrawHelpers();
         
         RenderSettings rSettings_;
         HelperSettings hSettings_;
         std::vector<Renderable> drawingQueue_;
         std::vector<Renderable> drawingQueueCopy_;
+        size_t firstTransparent_; //Objects with transparent looks are at the end of the copy of the drawing queue
         std::vector<Renderable> selectedDrawingQueue_;
         std::vector<Renderable> selectedDrawingQueueCopy_;
         SDL_mutex* drawingQueueMutex_;

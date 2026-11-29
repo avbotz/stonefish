@@ -43,6 +43,7 @@
 #define STD_FAR_PLANE_DISTANCE 100000.f //Standard far plane distance of the cameras
 #define STD_OCEAN_PARTICLES_COUNT 5000 //Standard number of ocean particles
 #define STD_OCEAN_PARTICLES_RADIUS 3.0 //Standard size of ocean particles system
+#define MIN_VISIBLE_OPACITY 0.5f //Minimum opacity of a surface to be seen where surfaces are not blended (shadows, sensors other than color cameras)
 
 //Standard texture unit bindings (OpenGL 3.x >=48; OpenGL 4.x >=80)
 #define TEX_BASE                ((GLint)0)
@@ -361,6 +362,7 @@ namespace sf
         GLuint vboIndex;
         GLsizei faceCount;
         bool texturable;
+        glm::vec3 center; //Center of the bounding box, in the frame of the object
     };
 
     //! A structure representing a cable.
@@ -519,7 +521,9 @@ namespace sf
         Color color;
         std::vector<GLfloat> params;
         GLfloat reflectivity;
+        GLfloat opacity; //Fraction of the light coming from behind that the surface blocks (1 = opaque)
         GLuint albedoTexture;
+        bool albedoAlpha; //The albedo texture has an alpha channel, with texels that are not opaque
         GLuint normalMap;
         GLuint temperatureMap;
         glm::vec2 temperatureRange;
@@ -529,7 +533,9 @@ namespace sf
             name = "";
             type = LookType::SIMPLE;
             reflectivity = 0.f;
+            opacity = 1.f;
             albedoTexture = 0;
+            albedoAlpha = false;
             normalMap = 0;
             temperatureMap = 0;
             temperatureRange = glm::vec2(20.f);

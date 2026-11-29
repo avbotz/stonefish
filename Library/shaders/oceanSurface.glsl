@@ -23,7 +23,8 @@
     https://github.com/jdupuy/whitecaps
 */
 
-#version 330
+//The GLSL version is defined by the code loading this file, to match the shaders that it is linked with:
+//the compute and tessellation shaders do not exist in version 330, used by the fragment shaders.
 
 uniform sampler2DArray texWaveFFT;
 uniform vec4 gridSizes;

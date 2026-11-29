@@ -63,7 +63,7 @@ void main()
 
     vec3 velocity = vec3(0.0);
     
-    for(uint i=0; i<numCurrents; ++i)
+    for(uint i=0; i<min(numCurrents, uint(MAX_OCEAN_CURRENTS)); ++i)
     {
         switch(currents[i].type)
         {

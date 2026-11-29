@@ -300,6 +300,9 @@ void OpenGLOpticalFlowCamera::ComputeOutput(std::vector<Renderable>& objects)
     {
         if(objects[i].type != RenderableType::SOLID)
             continue;
+        //Surfaces that are mostly transparent are not seen
+        if(!content->UseAlphaTest(opticalFlowCameraOutputShader.get(), objects[i].objectId, objects[i].lookId))
+            continue;
         opticalFlowCameraOutputShader->SetUniform("MVP", VP * objects[i].model);
         opticalFlowCameraOutputShader->SetUniform("M", objects[i].model);
         opticalFlowCameraOutputShader->SetUniform("P_b", objects[i].cor);
@@ -390,6 +393,11 @@ void OpenGLOpticalFlowCamera::Init()
     opticalFlowCameraOutputShader->AddUniform("w_c", ParameterType::VEC3);
     opticalFlowCameraOutputShader->AddUniform("c", ParameterType::VEC2);
     opticalFlowCameraOutputShader->AddUniform("f", ParameterType::FLOAT);
+    opticalFlowCameraOutputShader->AddUniform("texAlbedo", ParameterType::INT);
+    opticalFlowCameraOutputShader->AddUniform("alphaCutoff", ParameterType::FLOAT);
+    opticalFlowCameraOutputShader->Use();
+    opticalFlowCameraOutputShader->SetUniform("texAlbedo", TEX_MAT_ALBEDO);
+    OpenGLState::UseProgram(0);
 
     opticalFlowVisualizeShader = std::make_unique<GLSLShader>("opticalFlowVisualize.frag");
     opticalFlowVisualizeShader->AddUniform("texFlow", ParameterType::INT);

@@ -52,7 +52,7 @@ OpenGLRealOcean::OpenGLRealOcean(GLfloat size, GLfloat state, SDL_mutex* hydrody
     //Loading shaders
     std::vector<GLSLSource> sources;
     sources.push_back(GLSLSource(GL_COMPUTE_SHADER, "qt.comp"));
-    sources.push_back(GLSLSource(GL_COMPUTE_SHADER, "oceanSurface.glsl"));
+    sources.push_back(GLSLSource(GL_COMPUTE_SHADER, "oceanSurface.glsl", "#version 430\n")); //Same version as the shader it is linked with
     oceanShaders_["lod"] = std::make_unique<GLSLShader>(sources);
     oceanShaders_["lod"]->AddUniform("sceneSize", ParameterType::FLOAT);
 	oceanShaders_["lod"]->BindUniformBlock("View", UBO_VIEW);
@@ -80,9 +80,9 @@ OpenGLRealOcean::OpenGLRealOcean(GLfloat size, GLfloat state, SDL_mutex* hydrody
     //Surface rendering
     sources.push_back(GLSLSource(GL_VERTEX_SHADER, "qt.vert"));
     sources.push_back(GLSLSource(GL_TESS_CONTROL_SHADER, "qt.tesc"));
-    sources.push_back(GLSLSource(GL_TESS_CONTROL_SHADER, "oceanSurface.glsl"));
+    sources.push_back(GLSLSource(GL_TESS_CONTROL_SHADER, "oceanSurface.glsl", "#version 430\n"));
     sources.push_back(GLSLSource(GL_TESS_EVALUATION_SHADER, "qt.tese"));
-    sources.push_back(GLSLSource(GL_TESS_EVALUATION_SHADER, "oceanSurface.glsl"));
+    sources.push_back(GLSLSource(GL_TESS_EVALUATION_SHADER, "oceanSurface.glsl", "#version 430\n"));
     sources.push_back(GLSLSource(GL_FRAGMENT_SHADER, "oceanSurface.frag"));
     oceanShaders_["surface"] = std::make_unique<GLSLShader>(sources, precompiled);
     oceanShaders_["surface"]->AddUniform("texRipples", ParameterType::INT);

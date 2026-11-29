@@ -285,6 +285,9 @@ void OpenGLSegmentationCamera::ComputeOutput(std::vector<Renderable>& objects, O
     {
         if(objects[i].type != RenderableType::SOLID && objects[i].objectId >= 0)
             continue;
+        //Surfaces that are mostly transparent are not seen: what is behind them is labelled
+        if(!content->UseAlphaTest(segmentationCameraOutputShader.get(), objects[i].objectId, objects[i].lookId))
+            continue;
         segmentationCameraOutputShader->SetUniform("MVP", VP * objects[i].model);
         segmentationCameraOutputShader->SetUniform("M", objects[i].model);
         //Objects without a label are drawn too, as background, so that they hide what is behind them
@@ -383,6 +386,11 @@ void OpenGLSegmentationCamera::Init()
     segmentationCameraOutputShader->AddUniform("M", ParameterType::MAT4);
     segmentationCameraOutputShader->AddUniform("FC", ParameterType::FLOAT);
     segmentationCameraOutputShader->AddUniform("objectId", ParameterType::UINT);
+    segmentationCameraOutputShader->AddUniform("texAlbedo", ParameterType::INT);
+    segmentationCameraOutputShader->AddUniform("alphaCutoff", ParameterType::FLOAT);
+    segmentationCameraOutputShader->Use();
+    segmentationCameraOutputShader->SetUniform("texAlbedo", TEX_MAT_ALBEDO);
+    OpenGLState::UseProgram(0);
     
     segmentationVisualizeShader = std::make_unique<GLSLShader>("segmentationVisualize.frag");
     segmentationVisualizeShader->AddUniform("texSeg", ParameterType::INT);

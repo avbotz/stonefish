@@ -26,6 +26,7 @@
 #include "entities/forcefields/Ocean.h"
 
 #include <algorithm>
+#include <cstring>
 #include "utils/SystemUtil.hpp"
 #include "entities/forcefields/VelocityField.h"
 #include "entities/SolidEntity.h"
@@ -52,6 +53,9 @@ Ocean::Ocean(std::string_view uniqueName, Scalar waves, Fluid l) : ForcefieldEnt
     ghost_->setCollisionShape(collisionShape_.get());
     
     velocityFieldsEnabled_ = false;
+    //The renderer reads the velocity fields in each frame, also before they are first collected in Render()
+    memset(&glOceanCurrentsUBOData_, 0, sizeof(OceanCurrentsUBO));
+    glOceanCurrentsUBOData_.gravity = glm::vec3(0.f, 0.f, 9.81f);
     liquid_ = l;
     wavesDebug_.type = RenderableType::HYDRO_POINTS;
     wavesDebug_.model = glm::mat4(1.f);
@@ -339,7 +343,7 @@ std::vector<Renderable> Ocean::Render(const std::vector<std::unique_ptr<Actuator
     if(velocityFieldsEnabled_)
     {
         for(size_t i=0; i<velocityFields_.size(); ++i)
-            if(velocityFields_[i]->IsEnabled())
+            if(velocityFields_[i]->IsEnabled() && glOceanCurrentsUBOData_.numCurrents < (GLuint)MAX_OCEAN_CURRENTS)
             {
                 std::vector<Renderable> citems = velocityFields_[i]->Render(glOceanCurrentsUBOData_.currents[glOceanCurrentsUBOData_.numCurrents]);
                 items.insert(items.end(), citems.begin(), citems.end());
@@ -349,7 +353,8 @@ std::vector<Renderable> Ocean::Render(const std::vector<std::unique_ptr<Actuator
     
     for(size_t i=0; i<act.size(); ++i)
         if (act[i]->GetType() == ActuatorType::LINK 
-            && static_cast<LinkActuator*>(act[i].get())->GetLinkActuatorType() == LinkActuatorType::THRUSTER)
+            && static_cast<LinkActuator*>(act[i].get())->GetLinkActuatorType() == LinkActuatorType::THRUSTER
+            && glOceanCurrentsUBOData_.numCurrents < (GLuint)MAX_OCEAN_CURRENTS)
         {
             Thruster* th = static_cast<Thruster*>(act[i].get());
             Transform thFrame = th->GetActuatorFrame();

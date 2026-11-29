@@ -671,6 +671,7 @@ bool GraphicalSimulationApp::RenderLoop()
     //Do some updates
     if(state_ != SimulationState::RUNNING)
     {
+        JoinSimulationThread(); //After Quit() the simulation thread may still be finishing its last step
         GetSimulationManager()->UpdateDrawingQueue();
     }
     
@@ -1085,14 +1086,19 @@ void GraphicalSimulationApp::StopSimulation()
 	selectedEntity_ = std::make_pair(nullptr, -1);
 	trackballCenter_ = nullptr;
     
-    if (autostep_ && simulationThread_ != nullptr)
+    JoinSimulationThread();
+    physicsThreadPool_.reset();
+}
+
+void GraphicalSimulationApp::JoinSimulationThread()
+{
+    //The thread finishes its current step and returns, once the simulation is not running anymore
+    if(simulationThread_ != nullptr)
     {
         int status;
         SDL_WaitThread(simulationThread_, &status);
         simulationThread_ = nullptr;
     }
-
-    physicsThreadPool_.reset();
 }
 
 void GraphicalSimulationApp::StepSimulation()
@@ -1113,6 +1119,13 @@ void GraphicalSimulationApp::StepSimulation()
 
 void GraphicalSimulationApp::CleanUp()
 {
+    //The simulation thread has to finish before the scenario is destroyed: the simulation may still be running,
+    //or it was when Quit() was called
+    if(state_ == SimulationState::RUNNING)
+        StopSimulation();
+    JoinSimulationThread();
+    physicsThreadPool_.reset();
+
     SimulationApp::CleanUp();
 
     //Release all OpenGL resources while the context is still valid (the library is unloaded by SDL_Quit)

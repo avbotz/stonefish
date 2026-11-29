@@ -57,6 +57,7 @@ OpenGLPipeline::OpenGLPipeline(RenderSettings s, HelperSettings h) : rSettings_(
     frameRendered_ = SDL_CreateCond();
     lockStep_ = false;
     framePending_ = false;
+    firstTransparent_ = 0;
     
     //Set default OpenGL options
     cInfo("Initialising OpenGL rendering pipeline...");
@@ -268,8 +269,21 @@ void OpenGLPipeline::PerformDrawingQueueCopy(SimulationManager* sim, std::vector
 
     SDL_UnlockMutex(drawingQueueMutex_);
 
-    //Sort objects by material to reduce uniform/texture switching
-    std::sort(drawingQueueCopy_.begin(), drawingQueueCopy_.end(), Renderable::SortByMaterial);
+    //Sort objects by material to reduce uniform/texture switching, the ones with transparent looks last
+    auto isTransparent = [this](const Renderable& r)
+    {
+        if(r.type == RenderableType::SOLID)
+            return r.objectId >= 0 && content_->IsLookTransparent(r.lookId, content_->GetObject(r.objectId).texturable);
+        else
+            return r.type == RenderableType::CABLE && content_->IsLookTransparent(r.lookId, true);
+    };
+    std::sort(drawingQueueCopy_.begin(), drawingQueueCopy_.end(), [&isTransparent](const Renderable& r1, const Renderable& r2)
+    {
+        bool t1 = isTransparent(r1);
+        bool t2 = isTransparent(r2);
+        return t1 != t2 ? t2 : Renderable::SortByMaterial(r1, r2);
+    });
+    firstTransparent_ = std::find_if(drawingQueueCopy_.begin(), drawingQueueCopy_.end(), isTransparent) - drawingQueueCopy_.begin();
 }
 
 void OpenGLPipeline::DrawDisplay()
@@ -279,20 +293,71 @@ void OpenGLPipeline::DrawDisplay()
     glBlitFramebuffer(0, 0, rSettings_.windowW, rSettings_.windowH, 0, 0, rSettings_.windowW, rSettings_.windowH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 }
 
+void OpenGLPipeline::DrawRenderable(const Renderable& r)
+{
+    if(r.type == RenderableType::SOLID)
+    {
+        content_->DrawObject(r.objectId, r.lookId, r.model);
+    }
+    else if(r.type == RenderableType::CABLE)
+    {
+        auto nodes = r.GetDataAsCableNodes();
+        content_->DrawCable(r.objectId, r.model[0][0], *nodes, r.lookId);
+    }
+}
+
 void OpenGLPipeline::DrawObjects()
 {
-    for(size_t i=0; i<drawingQueueCopy_.size(); ++i)
+    //Objects with transparent looks are blended with the scene in a separate pass
+    DrawingMode mode = content_->GetDrawingMode();
+    bool onlyOpaque = mode == DrawingMode::FULL || mode == DrawingMode::UNDERWATER || mode == DrawingMode::FLAT;
+    size_t count = onlyOpaque ? firstTransparent_ : drawingQueueCopy_.size();
+    for(size_t i=0; i<count; ++i)
+        DrawRenderable(drawingQueueCopy_[i]);
+}
+
+void OpenGLPipeline::DrawTransparentObjects()
+{
+    if(firstTransparent_ >= drawingQueueCopy_.size())
+        return;
+
+    //Sort objects by the distance from the eye
+    glm::vec3 eye = content_->GetEyePosition();
+    std::vector<std::pair<GLfloat, size_t>> order;
+    for(size_t i=firstTransparent_; i<drawingQueueCopy_.size(); ++i)
     {
-		if (drawingQueueCopy_[i].type == RenderableType::SOLID)
+        const Renderable& r = drawingQueueCopy_[i];
+        if(content_->GetLook(r.lookId).opacity <= 0.f) //Invisible
+            continue;
+        glm::vec3 center;
+        if(r.type == RenderableType::CABLE)
         {
-			content_->DrawObject(drawingQueueCopy_[i].objectId, drawingQueueCopy_[i].lookId, drawingQueueCopy_[i].model);
+            auto nodes = r.GetDataAsCableNodes();
+            if(nodes == nullptr || nodes->empty())
+                continue;
+            center = glm::vec3((*nodes)[nodes->size()/2].posCoord);
         }
-        else if(drawingQueueCopy_[i].type == RenderableType::CABLE)
-        {
-            auto nodes = drawingQueueCopy_[i].GetDataAsCableNodes();
-            content_->DrawCable(drawingQueueCopy_[i].objectId, drawingQueueCopy_[i].model[0][0], *nodes, drawingQueueCopy_[i].lookId);
-        }
+        else if(r.objectId >= 0)
+            center = glm::vec3(r.model * glm::vec4(content_->GetObject(r.objectId).center, 1.f));
+        else
+            continue;
+        order.push_back(std::make_pair(glm::dot(center - eye, center - eye), i));
     }
+    std::sort(order.begin(), order.end(), [](const auto& o1, const auto& o2) { return o1.first > o2.first; });
+
+    //Draw from the farthest to the closest, the inner side of each object before its outer side
+    OpenGLState::EnableBlend();
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); //Colors are premultiplied
+    glDepthMask(GL_FALSE);
+    for(size_t i=0; i<order.size(); ++i)
+    {
+        glCullFace(GL_FRONT);
+        DrawRenderable(drawingQueueCopy_[order[i].second]);
+        glCullFace(GL_BACK);
+        DrawRenderable(drawingQueueCopy_[order[i].second]);
+    }
+    glDepthMask(GL_TRUE);
+    OpenGLState::DisableBlend();
 }
 
 void OpenGLPipeline::DrawLights()
@@ -793,6 +858,10 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
                     
                     //Render sky (at the end to take profit of early bailing)
                     atm->GetOpenGlAtmosphere()->DrawSkyAndSun(camera);
+
+                    //Transparent objects are blended with the scene
+                    camera->SetRenderBuffers(0, false, false); //Color only
+                    DrawTransparentObjects();
                 }
                 else if(renderMode == 1) //OCEAN
                 {
@@ -844,6 +913,11 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
                         //Draw bloom effect simulating scattering
                         //camera->DrawBloom((GLfloat)ocean->getWaterType());
 
+                        //Transparent objects are blended with the scene and the water behind them
+                        camera->SetRenderBuffers(0, false, false); //Color only
+                        content_->SetDrawingMode(DrawingMode::UNDERWATER);
+                        DrawTransparentObjects();
+
                         //Suspended particles only below surface
                         glDepthMask(GL_FALSE);
                         glOcean->DrawParticles(camera);
@@ -856,6 +930,14 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
                         DrawObjects();
                         DrawLights();
                         glOcean->DrawBackground(camera);
+
+                        //Parts of the transparent objects under the water surface are blended with what is seen through it
+                        camera->SetRenderBuffers(0, false, false); //Color only
+                        glEnable(GL_CLIP_DISTANCE0);
+                        content_->SetClipPlane(glm::vec4(0.f, 0.f, 1.f, 0.f));
+                        DrawTransparentObjects();
+                        content_->SetClipPlane(glm::vec4(0.f));
+                        glDisable(GL_CLIP_DISTANCE0);
 
                         //Draw surface to back buffer
                         camera->SetRenderBuffers(1, false, true); //Clearing color buffer
@@ -901,6 +983,15 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
                             //Draw screen-space reflections
                             camera->DrawSSR();
                         }
+
+                        //Parts of the transparent objects above the water surface are blended with the scene
+                        camera->SetRenderBuffers(0, false, false); //Color only
+                        content_->SetDrawingMode(DrawingMode::FULL);
+                        glEnable(GL_CLIP_DISTANCE0);
+                        content_->SetClipPlane(glm::vec4(0.f, 0.f, -1.f, 0.f));
+                        DrawTransparentObjects();
+                        content_->SetClipPlane(glm::vec4(0.f));
+                        glDisable(GL_CLIP_DISTANCE0);
                     }
                 }
 

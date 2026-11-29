@@ -62,8 +62,11 @@ namespace sf
     protected:
         void Init();
         void LoopInternal();
+        void CleanUp();
         
     private:
+        void JoinSimulationThread();
+
         SDL_Thread* simulationThread_;
         static int RunSimulation(void* data);
     };

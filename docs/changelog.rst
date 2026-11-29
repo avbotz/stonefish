@@ -86,6 +86,11 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Flat ocean no longer simulates the waves; screen-space reflections under a flat surface only for reflective looks; mirror image of the scene in the surface rendered without sun shadows; fewer samples in soft shadows
 - The window is rendered at most every 33 ms when no camera runs, not at all while minimized, and without screen-space reflections above the surface; caustics maps of 512x512 texels
 - Fixed shaders of the ocean surface failing to link with some drivers (transparent surface)
+- Fixed crash at start-up with waves enabled on recent Mesa drivers: the wave displacement code, shared by shaders of several stages, was compiled for the compute and tessellation stages with a GLSL version that does not have them
+- Fixed GPU hang at start-up with the ocean enabled: a frame rendered before the first simulation step simulated the suspended particles with an uninitialized number of velocity fields, which could make the compute shader loop for ever
+- Fixed crashes on exit when the application finished while the simulation was running (``Quit()``, e.g., with the ESC key, or ``CleanUp()`` called directly): the scenario was destroyed, and the drawing queue updated, while the simulation thread was still stepping; the simulation thread is now always stopped first, also in console applications
+- Added transparent looks, defined by the opacity (``opacity``) and by the alpha channel of the albedo texture, with parser support: in the color cameras their surfaces are blended with what is behind them, while the other cameras see them, and they cast shadows, where their opacity is at least 0.5
+- *The alpha channel of albedo textures is no longer ignored: textures with texels that are not opaque make the surfaces transparent*
 
 1.5
 ===

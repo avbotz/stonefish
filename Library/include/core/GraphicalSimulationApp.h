@@ -218,6 +218,7 @@ namespace sf
     private:
         void InitializeSDL();
         bool RenderLoop();
+        void JoinSimulationThread();
         
         SDL_GLContext glMainContext_;
         SDL_GLContext glLoadingContext_;

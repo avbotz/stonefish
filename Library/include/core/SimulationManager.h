@@ -616,15 +616,17 @@ namespace sf
          \param roughness how smooth the material looks
          \param metalness how metallic the material looks
          \param reflectivity how reflective the material is
-         \param albedoTexturePath a path to a texture specifying albedo color
+         \param albedoTexturePath a path to a texture specifying albedo color (its alpha channel multiplies the opacity)
          \param normalTexturePath a path to a texture specifying surface normal (bump mapping)
          \param temperatureTexturePath a path to a texture specifying temperature distribution
          \param temperatureRange a range of temperatures represented by the texture values
+         \param opacity the fraction of the light coming from behind that the surface blocks (0 = invisible, 1 = opaque)
          \return the actual name of the created look
          */
         std::string CreateLook(std::string_view name, Color color, float roughness, float metalness = 0.f, float reflectivity = 0.f, 
                                std::string_view albedoTexturePath = "", std::string_view normalTexturePath = "", 
-                               std::string_view temperatureTexturePath = "", const std::pair<float, float>& temperatureRange = std::make_pair(20.f, 20.f));
+                               std::string_view temperatureTexturePath = "", const std::pair<float, float>& temperatureRange = std::make_pair(20.f, 20.f),
+                               float opacity = 1.f);
         
     protected:
         static void SolveICTickCallback(btDynamicsWorld* world, Scalar timeStep);

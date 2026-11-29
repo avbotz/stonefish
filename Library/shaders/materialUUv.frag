@@ -34,6 +34,7 @@ uniform vec3 viewDir;
 uniform float FC;
 uniform vec4 color;
 uniform float reflectivity;
+uniform float opacity;
 uniform sampler2D texAlbedo;
 uniform sampler2D texNormal;
 uniform bool enableAlbedoTex;
@@ -95,6 +96,7 @@ void main()
 	if(enableAlbedoTex)
 	{
 		vec4 texColor = texture(texAlbedo, texCoord);
+		texColor.rgb /= max(texColor.a, 1e-4); //Color is stored premultiplied by alpha
 		albedo = vec4(mix(color.rgb, texColor.rgb, color.a), texColor.a);
 	}
 	if(enableNormalTex)
@@ -103,7 +105,11 @@ void main()
 		N = N * 2.0 - 1.0;
 		N = normalize(TBN * N);	
 	}
+	if(!gl_FrontFacing) N = -N; //Back faces are only drawn for transparent surfaces
 	
+	//A transparent surface diffuses a fraction of the light only, while it reflects as much as an opaque one
+	vec3 diffuse = albedo.rgb * opacity;
+
 	//1. Direct lighting + out-scattering
 	//Sun and sky illuminance of a horizontal plane just above the water surface
 	vec3 center = vec3(0.0, 0.0, planetRadiusInUnits);
@@ -112,13 +118,13 @@ void main()
 	vec3 sunIlluminance = GetSunAndSkyIlluminance(posSky - center, waterSurfaceN, sunDirection, skyIlluminance);
 
 	//Ambient (diffuse light in water: the sky's and the light reflected by the bottom)
-	fragColor.rgb = AmbientShadingModel(N, V, DiffuseIlluminanceInWater(sunIlluminance, skyIlluminance, sunDirection, S, N, depth), albedo.rgb) * BeerLambert(dw);
+	fragColor.rgb = AmbientShadingModel(N, V, DiffuseIlluminanceInWater(sunIlluminance, skyIlluminance, sunDirection, S, N, depth), diffuse) * BeerLambert(dw);
 	
 	//Sun (refracted at the surface)
 	if(S.z > 0.0)
 	{
 		vec3 Esun = SunIlluminanceInWater(sunIlluminance, sunDirection, S) * Caustics(P, S, depth);
-		fragColor.rgb += SunContributionDir(P, N, V, albedo.rgb, Esun, -S) * BeerLambert(dw + depth/S.z);
+		fragColor.rgb += SunContributionDir(P, N, V, diffuse, Esun, -S) * BeerLambert(dw + depth/S.z);
 	}
 	
 	fragColor.rgb = fragColor.rgb/whitePoint; //Color correction and normalization
@@ -126,29 +132,30 @@ void main()
 	//Point lights
 	for(int i=0; i<numPointLights; ++i)
 	{
-		vec4 Ld = PointLightContribution(i, P, N, V, albedo.rgb);
+		vec4 Ld = PointLightContribution(i, P, N, V, diffuse);
 		fragColor.rgb += Ld.rgb * BeerLambert(dw + Ld.a);
 	}
 	//Spot lights
 	for(int i=0; i<numSpotLights; ++i)
 	{
-		vec4 Ld = SpotLightContribution(i, P, N, V, albedo.rgb);
+		vec4 Ld = SpotLightContribution(i, P, N, V, diffuse);
 		fragColor.rgb += Ld.rgb * BeerLambert(dw + Ld.a);
 	}
 	
 	//2. In-scattering from Sun/Sky
+	vec3 inScattering = vec3(0.0);
     if(S.z > 0.0 && sunDirection.z < 0.0)
     {
 	    vec3 L = sunIlluminance/whitePoint;
-	    fragColor.rgb += InScatteringSun(L, S, -V, max(eyePos.z, 0.0), dw);
+	    inScattering += InScatteringSun(L, S, -V, max(eyePos.z, 0.0), dw);
     }
-    fragColor.rgb += InScatteringDiffuse(sunIlluminance, skyIlluminance, sunDirection, S, -V, max(eyePos.z, 0.0), dw)/whitePoint;
+    inScattering += InScatteringDiffuse(sunIlluminance, skyIlluminance, sunDirection, S, -V, max(eyePos.z, 0.0), dw)/whitePoint;
 
 	//3. In-scattering from point lights
 	for(int i=0; i<numPointLights; ++i)
 	{
 		if(pointLights[i].position.z > 0.0)
-			fragColor.rgb += InScatteringPointLight(pointLights[i].position, 
+			inScattering += InScatteringPointLight(pointLights[i].position,
 												pointLights[i].color,
 												eyePos, -V, P, d, dw);
 	}
@@ -157,7 +164,7 @@ void main()
 	for(int i=0; i<numSpotLights; ++i)
 	{
 		if(spotLights[i].position.z > 0.0)
-			fragColor.rgb += InScatteringSpotLight(spotLights[i].position,
+			inScattering += InScatteringSpotLight(spotLights[i].position,
 											   spotLights[i].direction,
 											   spotLights[i].cone,
 											   spotLights[i].frustumNear,
@@ -165,9 +172,9 @@ void main()
 											   eyePos, -V, P, d, dw);
 	}
 
-	//5. Transparency
-	fragColor.rgb *= albedo.a;
-	fragColor.a = 1.0;
+	//5. Transparency (color premultiplied by the alpha of the texture, which is the coverage of the surface).
+	//The light scattered by the water in front of the surface replaces as much of the light coming from behind as the surface does.
+	fragColor = vec4((fragColor.rgb + inScattering * opacity) * albedo.a, albedo.a * opacity);
 
     //Normal
 	fragNormal = vec4(normalize(eyeSpaceNormal) * 0.5 + 0.5, reflectivity);

@@ -40,6 +40,7 @@ uniform bool enableAlbedoTex;
 uniform bool enableNormalTex;
 uniform bool enableTemperatureTex;
 uniform vec2 temperatureRange;
+uniform float alphaCutoff; //Minimum alpha of the albedo texture for the surface to be seen (0 = not tested)
 
 #inject "lightingDef.glsl"
 
@@ -52,6 +53,10 @@ vec3 SunContribution(vec3 P, vec3 N, vec3 toEye, vec3 albedo, vec3 illuminance);
 
 void main()
 {	
+	//Parts of the surface that are mostly transparent are not seen
+	if(alphaCutoff > 0.0 && texture(texAlbedo, texCoord).a < alphaCutoff)
+		discard;
+
 	//Logarithmic z-buffer correction
 	gl_FragDepth = log2(logz) * FC;
 
@@ -64,6 +69,7 @@ void main()
 	if(enableAlbedoTex)
 	{
 		vec4 texColor = texture(texAlbedo, texCoord);
+		texColor.rgb /= max(texColor.a, 1e-4); //Color is stored premultiplied by alpha
 		absorption = vec4(clamp(1.0 - mix(color.rgb, texColor.rgb, color.a), 1.0, 0.001), 1.0);
 	}
 	if(enableNormalTex)

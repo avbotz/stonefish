@@ -259,7 +259,7 @@ void OpenGLDepthCamera::ComputeOutput(std::vector<Renderable>& objects)
     {
         if(objects[h].type != RenderableType::SOLID)
             continue;
-        content->DrawObject(objects[h].objectId, -1, objects[h].model);
+        content->DrawObject(objects[h].objectId, objects[h].lookId, objects[h].model); //Surfaces that are mostly transparent are not seen
     }
     glEnable(GL_DEPTH_CLAMP);
     OpenGLState::BindFramebuffer(0);

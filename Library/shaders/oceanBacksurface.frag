@@ -127,7 +127,7 @@ void main()
 		vec4 reflection = texture(texReflection, uv);
 		vec2 edge = min(uv, vec2(1.0) - uv);
 		float inside = clamp(min(edge.x, edge.y)/0.02, 0.0, 1.0); //Image not available outside of the view
-		Lwater = mix(Lwater, reflection.rgb, reflection.a * inside);
+		Lwater = Lwater * (1.0 - reflection.a * inside) + reflection.rgb * inside; //Color premultiplied by coverage
 	}
 	
 	//Final color

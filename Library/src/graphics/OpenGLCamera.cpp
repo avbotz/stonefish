@@ -678,6 +678,7 @@ void OpenGLCamera::RenderWaterReflection(OpenGLPipeline* pipe)
     glFrontFace(GL_CW); //Mirroring reverses the winding of triangles
     content->SetDrawingMode(DrawingMode::UNDERWATER);
     pipe->DrawObjects();
+    pipe->DrawTransparentObjects();
     glFrontFace(GL_CCW);
     glDisable(GL_CLIP_DISTANCE0);
     glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);

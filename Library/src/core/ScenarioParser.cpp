@@ -869,6 +869,7 @@ bool ScenarioParser::ParseLooks(XMLElement* element)
         Scalar roughness;
         Scalar metalness;
         Scalar reflectivity;
+        Scalar opacity;
         std::pair<Scalar, Scalar> tempRange;
         const char* texture = nullptr;
         std::string textureStr = "";
@@ -898,6 +899,13 @@ bool ScenarioParser::ParseLooks(XMLElement* element)
             metalness = Scalar(0);
         if(look->QueryAttribute("reflectivity", &reflectivity) != XML_SUCCESS)
             reflectivity = Scalar(0);
+        if(look->QueryAttribute("opacity", &opacity) != XML_SUCCESS)
+            opacity = Scalar(1);
+        else if(opacity < Scalar(0) || opacity > Scalar(1))
+        {
+            log.Print(MessageType::WARNING, "Opacity of look '%s' outside of the range [0,1], clamped!", lookName.c_str());
+            opacity = btClamped(opacity, Scalar(0), Scalar(1));
+        }
         if(look->QueryStringAttribute("texture", &texture) == XML_SUCCESS)
             textureStr = GetFullPath(std::string(texture));
         if(look->QueryStringAttribute("normal_map", &normalMap) == XML_SUCCESS)
@@ -906,17 +914,17 @@ bool ScenarioParser::ParseLooks(XMLElement* element)
         if(look->QueryAttribute("temperature", &tempRange.first) == XML_SUCCESS)
         {
             tempRange.second = tempRange.first;
-            sm_->CreateLook(lookName, color, roughness, metalness, reflectivity, textureStr, normalMapStr, "", tempRange);
+            sm_->CreateLook(lookName, color, roughness, metalness, reflectivity, textureStr, normalMapStr, "", tempRange, opacity);
         }
         else if(look->QueryStringAttribute("temperature_map", &tempMap) == XML_SUCCESS
                 && look->QueryAttribute("temperature_min", &tempRange.first) == XML_SUCCESS
                 && look->QueryAttribute("temperature_max", &tempRange.second) == XML_SUCCESS)
         {
             tempMapStr = GetFullPath(std::string(tempMap));
-            sm_->CreateLook(lookName, color, roughness, metalness, reflectivity, textureStr, normalMapStr, tempMapStr, tempRange);
+            sm_->CreateLook(lookName, color, roughness, metalness, reflectivity, textureStr, normalMapStr, tempMapStr, tempRange, opacity);
         }
         else
-        sm_->CreateLook(lookName, color, roughness, metalness, reflectivity, textureStr, normalMapStr);
+            sm_->CreateLook(lookName, color, roughness, metalness, reflectivity, textureStr, normalMapStr, "", std::make_pair(20.f, 20.f), opacity);
         look = look->NextSiblingElement("look");
     }
     

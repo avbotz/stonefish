@@ -1017,6 +1017,7 @@ void SimulationManager::InitializeSolver()
     dynamicsWorld_->getSolverInfo().m_erp2 = Scalar(10)/GetStepsPerSecond(); //contact constraint Baumgarte factor //0.75
     dynamicsWorld_->getSolverInfo().m_frictionERP = Scalar(0.1); //friction constraint Baumgarte factor //0.5
     dynamicsWorld_->getSolverInfo().m_numIterations = 100; //number of constraint iterations //100
+    dynamicsWorld_->getSolverInfo().m_leastSquaresResidualThreshold = Scalar(1e-14); //[(m/s)^2] fewer when nothing changes any more
     dynamicsWorld_->getSolverInfo().m_sor = Scalar(1.); //not used
     dynamicsWorld_->getSolverInfo().m_maxErrorReduction = Scalar(0.); //not used
     

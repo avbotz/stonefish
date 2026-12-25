@@ -92,7 +92,7 @@ std::unique_ptr<btCollisionShape> Polyhedron::BuildCollisionShape()
         Vector3 v(pos.x, pos.y, pos.z);
         convex->addPoint(v);
     }
-    //convex->optimizeConvexHull();
+    convex->optimizeConvexHull(); //The points inside the hull only cost time, at every step
     convex->setMargin(0);
     return convex;
 }

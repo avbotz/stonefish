@@ -60,7 +60,7 @@ Obstacle::Obstacle(std::string_view uniqueName,
             Vector3 v(pos.x, pos.y, pos.z);
             shape->addPoint(v);
         }
-        //shape->optimizeConvexHull();
+        shape->optimizeConvexHull(); //The points inside the hull only cost time, at every step
         shape->setMargin(0);
         collisionShape_ = std::move(shape);
     }

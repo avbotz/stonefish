@@ -69,6 +69,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Implemented the diffuse light under water, reflected by a bottom (e.g. the floor of a pool) and by the surface, which lights shadows and surfaces facing sideways and down and scatters in the water, with parser support (``<bottom>``)
 - *In-scattering of the sun light is no longer multiplied by 10 (the in-scattering of the diffuse light replaces it)*
 - Added exposure compensation of the color camera to the parser (``exposure_compensation``)
+- *The auto exposure follows the brightness with a time constant in simulation time instead of by a share per frame, and starts at the metered value: images were white for the first 75 frames*
 - Added a model of the lens and the image sensor of the color camera: lens distortion and vignetting (``lens``), fixed or automatic white balance (``white_balance``), read and shot noise (``noise``) and motion blur (``exposure_time``), with parser support; a paired segmentation camera follows the distortion of the lens
 - Added an option to define the absorption and scattering coefficients of the water directly, instead of through the water type (``absorption``, ``scattering``, ``Ocean::SetWaterOptics()``), with parser support
 - Fixed the index count of the drawn meshes (four times too many indices were drawn, read beyond the index buffers)

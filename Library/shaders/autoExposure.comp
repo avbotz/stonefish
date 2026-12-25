@@ -24,6 +24,7 @@
 #version 430
 
 #define GROUP_SIZE 256
+#define MAX_EXPOSURE 0.0004 //The longest exposure at the highest gain
 
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
@@ -101,7 +102,7 @@ void main()
         // Map from our histogram space to actual luminance
         // weightedAvgLum = exp2(((weightedLogAverage / 254.0) * logLumRange) + minLogLum);
         float weightedAvgLogLum = ((weightedLogAverage / 254.0) * logLumRange) + minLogLum; 
-        float exposure = convertEV100ToExposure(computeEV100FromAvgLogLuminance(weightedAvgLogLum));
+        float exposure = min(convertEV100ToExposure(computeEV100FromAvgLogLuminance(weightedAvgLogLum)), MAX_EXPOSURE);
 
         // The new stored value will be interpolated using the last frames value
         // to prevent sudden shifts in the exposure.

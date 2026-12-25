@@ -285,6 +285,7 @@ namespace sf
         glm::vec2 histogramRange_;
         GLuint exposureTex_;
         GLfloat exposureComp_;
+        double exposureAdapted_; //[s] When the exposure last followed the scene, negative before the first frame
         glm::vec3 whiteBalance_; //Gains of the color channels applied before tone mapping
         bool autoExposure_;
 		bool toneMapping_;

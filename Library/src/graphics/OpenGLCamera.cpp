@@ -26,6 +26,7 @@
 #include "graphics/OpenGLCamera.h"
 #include "core/SimulationManager.h"
 
+#include <chrono>
 #include <random>
 #include "core/GraphicalSimulationApp.h"
 #include "graphics/OpenGLState.h"
@@ -38,6 +39,9 @@
 namespace sf
 {
 
+//How fast the auto exposure follows a change of the brightness [s]
+static constexpr double EXPOSURE_TIME_CONSTANT = 0.4;
+
 std::unordered_map<std::string, std::unique_ptr<GLSLShader>> OpenGLCamera::shaders;
 
 OpenGLCamera::OpenGLCamera(GLint x, GLint y, GLint width, GLint height, glm::vec2 range) : OpenGLView(x, y, width, height)
@@ -46,6 +50,7 @@ OpenGLCamera::OpenGLCamera(GLint x, GLint y, GLint width, GLint height, glm::vec
     near_ = range.x;
     far_ = range.y;
     exposureComp_ = 0.f;
+    exposureAdapted_ = -1.0;
     whiteBalance_ = glm::vec3(1.f);
 	autoExposure_ = true;
 	toneMapping_ = true;
@@ -120,7 +125,7 @@ OpenGLCamera::OpenGLCamera(GLint x, GLint y, GLint width, GLint height, glm::vec
     glBufferData(GL_SHADER_STORAGE_BUFFER, histogramBins_ * sizeof(GLuint), histogram, GL_STATIC_DRAW);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
     
-    GLfloat zero = 1.0f;
+    GLfloat zero = 0.f;
     exposureTex_ = OpenGLContent::GenerateTexture(GL_TEXTURE_2D, glm::uvec3(1,1,0), 
                                                  GL_R32F, GL_RED, GL_FLOAT, &zero, FilteringMode::NEAREST, false);
     
@@ -789,11 +794,17 @@ void OpenGLCamera::DrawLDR(GLuint destinationFBO, bool updated)
             glDispatchCompute((GLuint)ceilf(viewportWidth_/16.f), (GLuint)ceilf(viewportHeight_/16.f), 1);
             glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
             
-            //Compute exposure
+            //Compute exposure, which follows the metered one in simulation time (the window's in real time), whatever the
+            //frame rate. The first frame gets the metered one: a camera that is on has adapted already.
+            double now = pendingCaptureTime_ > 0.0 ? pendingCaptureTime_
+                : std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            GLfloat adaptation = exposureAdapted_ < 0.0 ? 1.f 
+                : (GLfloat)-std::expm1(std::min(exposureAdapted_ - now, 0.0)/EXPOSURE_TIME_CONSTANT);
+            exposureAdapted_ = now;
             shaders["tonemapping1"]->Use();
             shaders["tonemapping1"]->SetUniform("texExposure", TEX_POSTPROCESS2);
             shaders["tonemapping1"]->SetUniform("params", glm::vec4(histogramRange_.x, histogramRange_.y-histogramRange_.x, 
-                                                                        0.1f, (GLfloat)(viewportWidth_ * viewportHeight_)));    
+                                                                        adaptation, (GLfloat)(viewportWidth_ * viewportHeight_)));
             glDispatchCompute(1, 1, 1);
             glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		}

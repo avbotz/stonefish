@@ -184,7 +184,7 @@ vec3 Reinhard(vec3 color, float burn, float scale, float Lwhite)
 void main(void) 
 {
     //Read exposure
-    float exposure = clamp(texelFetch(texExposure, ivec2(0,0), 0).r, 0.0, 0.0004);
+    float exposure = texelFetch(texExposure, ivec2(0,0), 0).r;
     //Tone mapping
     vec3 color = texture(texSource, texcoord).rgb; 
     color = ACESFitted(exposure * exposureComp * whiteBalance * color); //Filmic tonemapping (scene-referred linear -> display-referred linear)

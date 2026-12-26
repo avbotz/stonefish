@@ -28,9 +28,94 @@
 #include "core/GraphicalSimulationApp.h"
 #include "graphics/OpenGLPipeline.h"
 #include "graphics/OpenGLContent.h"
+#include <algorithm>
+#include <array>
+#include <map>
+#include <set>
 
 namespace sf
 {
+
+//The convex parts of a mesh as hulls, each one test instead of one for every triangle near a body, and the rest as triangles
+static std::unique_ptr<btCollisionShape> BuildPartsShape(const Mesh& mesh)
+{
+    //Parts: faces that share corners, by position because a corner has a vertex for each normal
+    std::map<std::array<float, 3>, int> ids;
+    std::vector<Vector3> corners;
+    std::vector<int> parent;
+    auto root = [&parent](int i) { while(parent[i] != i) i = parent[i] = parent[parent[i]]; return i; };
+    std::vector<std::array<int, 3>> faces;
+    for(const Face& face : mesh.faces)
+    {
+        std::array<int, 3> f;
+        for(int i=0; i<3; ++i)
+        {
+            glm::vec3 pos = mesh.GetVertexPos(face.vertexID[i]);
+            auto [it, added] = ids.try_emplace({pos.x, pos.y, pos.z}, (int)corners.size());
+            if(added)
+            {
+                corners.emplace_back(pos.x, pos.y, pos.z);
+                parent.push_back(it->second);
+            }
+            f[i] = it->second;
+        }
+        parent[root(f[1])] = root(f[0]);
+        parent[root(f[2])] = root(f[0]);
+        faces.push_back(f);
+    }
+    std::map<int, std::vector<std::array<int, 3>>> parts;
+    for(const auto& f : faces)
+        parts[root(f[0])].push_back(f);
+
+    std::unique_ptr<btCompoundShape> shape = std::make_unique<btCompoundShape>();
+    std::unique_ptr<btTriangleMesh> rest = std::make_unique<btTriangleMesh>();
+    for(const auto& [_, part] : parts)
+    {
+        std::map<std::pair<int, int>, int> edges;
+        std::set<int> used;
+        for(const auto& f : part)
+            for(int i=0; i<3; ++i)
+            {
+                used.insert(f[i]);
+                ++edges[std::minmax(f[i], f[(i+1)%3])];
+            }
+        bool convex = std::all_of(edges.begin(), edges.end(), [](const auto& e) { return e.second == 2; }); //Closed
+        for(size_t k=0; k<part.size() && convex; ++k)
+        {
+            const Vector3& a = corners[part[k][0]];
+            Vector3 n = (corners[part[k][1]] - a).cross(corners[part[k][2]] - a);
+            if(n.length2() < Scalar(1e-18)) //No area
+                continue;
+            n.normalize();
+            Scalar low(0), high(0);
+            for(int i : used)
+            {
+                low = std::min(low, n.dot(corners[i] - a));
+                high = std::max(high, n.dot(corners[i] - a));
+            }
+            convex = std::min(-low, high) < Scalar(1e-5) && std::max(-low, high) > Scalar(1e-4); //All on one side, and not flat
+        }
+        if(convex)
+        {
+            btConvexHullShape* hull = new btConvexHullShape();
+            for(int i : used)
+                hull->addPoint(corners[i]);
+            hull->optimizeConvexHull();
+            hull->setMargin(0);
+            shape->addChildShape(I4(), hull);
+        }
+        else
+            for(const auto& f : part)
+                rest->addTriangle(corners[f[0]], corners[f[1]], corners[f[2]]);
+    }
+    if(rest->getNumTriangles() > 0)
+    {
+        btBvhTriangleMeshShape* triangles = new btBvhTriangleMeshShape(rest.release(), true); //Needs them for as long as it lives
+        triangles->setMargin(0);
+        shape->addChildShape(I4(), triangles);
+    }
+    return shape;
+}
 
 Obstacle::Obstacle(std::string_view uniqueName,
          std::string_view graphicsFilename, Scalar graphicsScale, const Transform& graphicsOrigin,
@@ -65,31 +150,7 @@ Obstacle::Obstacle(std::string_view uniqueName,
         collisionShape_ = std::move(shape);
     }
     else // Non-convex (arbitrary triangle mesh)
-    {
-        Scalar* vertices = new Scalar[phyMesh_->GetNumOfVertices() * 3];
-        int* indices = new int[phyMesh_->faces.size()*3];
-        
-        for(size_t i=0; i<phyMesh_->GetNumOfVertices(); ++i)
-        {
-            glm::vec3 pos = phyMesh_->GetVertexPos(i);
-            vertices[i*3+0] = pos.x;
-            vertices[i*3+1] = pos.y;
-            vertices[i*3+2] = pos.z;
-        }
-        
-        for(size_t i=0; i<phyMesh_->faces.size(); ++i)
-        {
-            indices[i*3+0] = phyMesh_->faces[i].vertexID[0];
-            indices[i*3+1] = phyMesh_->faces[i].vertexID[1];
-            indices[i*3+2] = phyMesh_->faces[i].vertexID[2];
-        }
-        
-        btTriangleIndexVertexArray* triangleArray = new btTriangleIndexVertexArray((int)phyMesh_->faces.size(), indices, 3*sizeof(int),
-                                                                                (int)phyMesh_->GetNumOfVertices(), vertices, 3*sizeof(Scalar));
-        std::unique_ptr<btBvhTriangleMeshShape> shape = std::make_unique<btBvhTriangleMeshShape>(triangleArray, true);
-        shape->setMargin(0);
-        collisionShape_ = std::move(shape);
-    }
+        collisionShape_ = BuildPartsShape(*phyMesh_);
     BuildRigidBody();
 }
     

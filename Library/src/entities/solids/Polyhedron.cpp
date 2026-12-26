@@ -29,6 +29,7 @@
 #include "graphics/OpenGLContent.h"
 #include "utils/SystemUtil.hpp"
 #include "utils/GeometryFileUtil.h"
+#include "LinearMath/btConvexHull.h"
 
 namespace sf
 {
@@ -93,6 +94,15 @@ std::unique_ptr<btCollisionShape> Polyhedron::BuildCollisionShape()
         convex->addPoint(v);
     }
     convex->optimizeConvexHull(); //The points inside the hull only cost time, at every step
+    //Every corner does as well: of a rounded part, those that are farthest out are enough (for parts of 0.1 m to 0.5 mm)
+    HullDesc desc(QF_TRIANGLES, convex->getNumPoints(), convex->getUnscaledPoints());
+    desc.mMaxVertices = 64;
+    HullLibrary library;
+    if(HullResult hull; convex->getNumPoints() > (int)desc.mMaxVertices && library.CreateConvexHull(desc, hull) == QE_OK)
+    {
+        convex = std::make_unique<btConvexHullShape>(hull.m_OutputVertices[0].m_floats, hull.mNumOutputVertices);
+        library.ReleaseResult(hull);
+    }
     convex->setMargin(0);
     return convex;
 }

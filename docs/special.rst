@@ -81,3 +81,24 @@ A glue is defined according to the following syntax:
         <first_body name="Body1"/>
         <second_body name="Body2"/>
     </glue>
+
+A glue can also work by itself, as a mechanism of the robot would:
+
+.. code-block:: xml
+
+    <glue name="Torpedo" activated="true">
+        <first_body name="Robot/Vehicle"/>
+        <second_body name="Torpedo/Body"/>
+        <release joint="Robot/Shooter" angle="0.5"/>
+        <spring axis="1.0 0.0 0.0" stiffness="100.0" compression="0.05"/>
+    </glue>
+    <glue name="Grip" activated="false">
+        <first_body name="Robot/Vehicle"/>
+        <second_body name="Object"/>
+        <jaw joint="Robot/LeftJaw"/>
+        <jaw joint="Robot/RightJaw"/>
+    </glue>
+
+- ``release`` - lets go when the joint of a robot passes the angle [rad], which is positive or negative
+- ``spring`` - pushes the second body away when the glue lets go, along an axis of its origin frame, and the first body back. The force falls from ``stiffness`` [N/m] times ``compression`` [m] to zero over the length of the compression.
+- ``jaw`` - the bodies are glued when all jaws touch the second one, and let go when one of them opens. The joints of the jaws have to be open at zero.

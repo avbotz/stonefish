@@ -25,6 +25,7 @@
 
 #include "joints/FixedJoint.h"
 
+#include <algorithm>
 #include "BulletDynamics/Featherstone/btMultiBodyFixedConstraint.h"
 #include "core/SimulationApp.h"
 #include "core/SimulationManager.h"
@@ -35,8 +36,11 @@
 namespace sf
 {
 
+//Opening of a jaw by more than its servo gives way, after which it does not hold any more [rad]
+constexpr Scalar JAW_PLAY(0.05);
+
 FixedJoint::FixedJoint(std::string_view uniqueName, SolidEntity* solid) 
-    : Joint(uniqueName, false)
+    : Joint(uniqueName, false), attached_(false)
 {
     btRigidBody* body = solid->GetRigidBody();
     
@@ -54,7 +58,7 @@ FixedJoint::FixedJoint(std::string_view uniqueName, SolidEntity* solid)
 }
 
 FixedJoint::FixedJoint(std::string_view uniqueName, SolidEntity* solidA, SolidEntity* solidB) 
-    : Joint(uniqueName, false)
+    : Joint(uniqueName, false), attached_(false)
 {
     btRigidBody* bodyA = solidA->GetRigidBody();
     btRigidBody* bodyB = solidB->GetRigidBody();
@@ -71,7 +75,7 @@ FixedJoint::FixedJoint(std::string_view uniqueName, SolidEntity* solidA, SolidEn
 }
 
 FixedJoint::FixedJoint(std::string_view uniqueName, SolidEntity* solid, FeatherstoneEntity* fe, int linkId) 
-    : Joint(uniqueName, false)
+    : Joint(uniqueName, false), attached_(false)
 {
     Transform linkTransform = fe->GetLinkTransform(linkId+1);
     Transform solidTransform = solid->GetCgTransform();
@@ -94,7 +98,8 @@ FixedJoint::FixedJoint(std::string_view uniqueName, SolidEntity* solid, Feathers
     cInfo("Fixed joint created between '%s' and '%s'.", jSolidA_->GetName().c_str(), jSolidB_->GetName().c_str());
 }
 
-FixedJoint::FixedJoint(std::string_view uniqueName, FeatherstoneEntity* feA, FeatherstoneEntity* feB, int linkIdA, int linkIdB) : Joint(uniqueName, false)
+FixedJoint::FixedJoint(std::string_view uniqueName, FeatherstoneEntity* feA, FeatherstoneEntity* feB, int linkIdA, int linkIdB)
+    : Joint(uniqueName, false), attached_(false)
 {
     Transform linkATransform = feA->GetLinkTransform(linkIdA+1);
     Transform linkBTransform = feB->GetLinkTransform(linkIdB+1);
@@ -154,6 +159,135 @@ void FixedJoint::UpdateDefinition()
         fix->setFrameInA(frameInA);
         // Pivot and frame in B are always identity
     }
+}
+
+void FixedJoint::SetRelease(FeatherstoneEntity* fe, size_t jointId, Scalar angle)
+{
+    release_ = Release{{fe, jointId}, angle};
+}
+
+void FixedJoint::SetSpring(const Vector3& axis, Scalar stiffness, Scalar compression)
+{
+    spring_ = Spring{axis.normalized(), stiffness, compression};
+}
+
+void FixedJoint::AddJaw(FeatherstoneEntity* fe, size_t jointId)
+{
+    jaws_.push_back(Jaw{{fe, jointId}, Scalar(0)});
+}
+
+void FixedJoint::AddToSimulation(SimulationManager* sm)
+{
+    if(attached_)
+        return;
+    Joint::AddToSimulation(sm);
+    attached_ = true;
+    push_.reset();
+}
+
+void FixedJoint::RemoveFromSimulation(SimulationManager* sm)
+{
+    if(!attached_)
+        return;
+    Joint::RemoveFromSimulation(sm);
+    attached_ = false;
+}
+
+void FixedJoint::Update(SimulationManager* sm)
+{
+    if(!jaws_.empty())
+        UpdateGrip(sm);
+    if(attached_ && release_)
+    {
+        Scalar position = release_->joint.GetPosition();
+        if(release_->angle > Scalar(0) ? position > release_->angle : position < release_->angle)
+            LetGo(sm);
+    }
+    if(push_)
+        PushApart();
+}
+
+void FixedJoint::LetGo(SimulationManager* sm)
+{
+    RemoveFromSimulation(sm);
+    if(spring_ && jSolidA_ != nullptr)
+    {
+        Transform toA = jSolidA_->GetCgTransform().inverse();
+        push_ = Push{toA * jSolidB_->GetCgTransform().getOrigin(),
+                     toA.getBasis() * jSolidB_->GetOTransform().getBasis() * spring_->axis};
+    }
+}
+
+void FixedJoint::PushApart()
+{
+    Transform frameA = jSolidA_->GetCgTransform();
+    Vector3 positionB = jSolidB_->GetCgTransform().getOrigin();
+    Scalar extension = push_->axis.dot(frameA.inverse() * positionB - push_->start);
+    if(extension >= spring_->compression)
+    {
+        push_.reset();
+        return;
+    }
+    Vector3 force = frameA.getBasis() * push_->axis * (spring_->stiffness * (spring_->compression - extension));
+    jSolidB_->ApplyCentralForce(force);
+    jSolidA_->ApplyCentralForce(-force);
+    jSolidA_->ApplyTorque((positionB - frameA.getOrigin()).cross(-force));
+}
+
+void FixedJoint::UpdateGrip(SimulationManager* sm)
+{
+    if(attached_)
+    {
+        for(const Jaw& jaw : jaws_)
+            if(btFabs(jaw.joint.GetPosition()) < btFabs(jaw.heldAt) - JAW_PLAY)
+            {
+                LetGo(sm);
+                return;
+            }
+    }
+    else if(IsTouchedByAllJaws(sm))
+    {
+        for(Jaw& jaw : jaws_)
+            jaw.heldAt = jaw.joint.GetPosition();
+        UpdateDefinition();
+        AddToSimulation(sm);
+    }
+}
+
+bool FixedJoint::IsTouchedByAllJaws(SimulationManager* sm) const
+{
+    for(const Jaw& jaw : jaws_)
+        if(btFabs(jaw.joint.GetPosition()) < JAW_PLAY) //Open
+            return false;
+
+    std::vector<bool> touches(jaws_.size(), false);
+    btDispatcher* dispatcher = sm->GetDynamicsWorld()->getDispatcher();
+    for(int i=0; i<dispatcher->getNumManifolds(); ++i)
+    {
+        btPersistentManifold* manifold = dispatcher->getManifoldByIndexInternal(i);
+        if(manifold->getNumContacts() == 0)
+            continue;
+        const void* first = manifold->getBody0()->getUserPointer();
+        const void* second = manifold->getBody1()->getUserPointer();
+        if(first != jSolidB_ && second != jSolidB_)
+            continue;
+        const void* other = first == jSolidB_ ? second : first;
+        for(size_t k=0; k<jaws_.size(); ++k)
+        {
+            const RobotJoint& joint = jaws_[k].joint;
+            if(other == joint.fe->GetLink(joint.fe->GetJoint(joint.id).child).solid.get())
+                touches[k] = true;
+        }
+    }
+    return std::all_of(touches.begin(), touches.end(), [](bool touch) { return touch; });
+}
+
+Scalar FixedJoint::RobotJoint::GetPosition() const
+{
+    Scalar position;
+    btMultibodyLink::eFeatherstoneJointType type;
+    fe->GetJointPosition(id, position, type);
+    return position;
 }
 
 std::vector<Renderable> FixedJoint::Render()

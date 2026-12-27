@@ -163,6 +163,11 @@ void Joint::ApplyDamping()
 {
     //Not applicable.
 }
+
+void Joint::Update(SimulationManager* sm)
+{
+    //Not applicable.
+}
     
 bool Joint::SolvePositionIC(Scalar linearTolerance, Scalar angularTolerance)
 {

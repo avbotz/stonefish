@@ -283,6 +283,14 @@ namespace sf
     private:
         bool CopyNode(XMLNode* destParent, const XMLNode* src);
         bool ParseVector(const char* components, Vector3& v);
+
+        //! A method used to parse what makes a glue work by itself: a release, a spring and jaws.
+        /*!
+         \param element a pointer to the XML node of the glue
+         \param glue a pointer to the joint
+         \return success
+         */
+        bool ParseGlueMechanism(XMLElement* element, FixedJoint* glue);
         bool ParseLumpedHydrodynamics(XMLElement* element, SolidEntity* solid);
         bool ParseSensorErrors(XMLElement* element, Sensor* sensor, const std::string& sensorName);
         bool ParseTransform(XMLElement* element, Transform& T);

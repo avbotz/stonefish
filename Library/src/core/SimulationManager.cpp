@@ -1794,7 +1794,10 @@ void SimulationManager::SimulationTickCallback(btDynamicsWorld* world, Scalar ti
     
     //loop through all joints -> apply damping forces to bodies connected by joints
     for(size_t i = 0; i < simManager->joints_.size(); ++i)
+    {
+        simManager->joints_[i]->Update(simManager);
         simManager->joints_[i]->ApplyDamping();
+    }
     
     //loop through all entities that may need special actions
     for(size_t i = 0; i < simManager->entities_.size(); ++i)

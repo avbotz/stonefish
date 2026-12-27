@@ -66,6 +66,12 @@ namespace sf
         //! A method applying damping to the joint.
         virtual void ApplyDamping();
         
+        //! A method called at the beginning of each simulation step, when forces can be applied and the joint added or removed.
+        /*!
+         \param sm a pointer to the simulation manager
+         */
+        virtual void Update(SimulationManager* sm);
+        
         //! A method that solves initial conditions problem for the joint.
         /*!
          \param linearTolerance a value of the tolerance in position (termination condition)

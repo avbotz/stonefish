@@ -3380,6 +3380,8 @@ FixedJoint* ScenarioParser::ParseGlue(XMLElement* element)
         sm_->AddJoint(std::move(fix));
         if(!activated)
             fixPtr->RemoveFromSimulation(sm_);
+        if(!ParseGlueMechanism(element, fixPtr))
+            return nullptr;
         log.Print(MessageType::INFO, "Glue created between '%s' and '%s'.", nameA, nameB);
         return fixPtr;
     }
@@ -3388,6 +3390,70 @@ FixedJoint* ScenarioParser::ParseGlue(XMLElement* element)
 }
 
 //Private
+bool ScenarioParser::ParseGlueMechanism(XMLElement* element, FixedJoint* glue)
+{
+    //Finds the robot which has the joint named in an element
+    auto findJoint = [this, glue](XMLElement* item, FeatherstoneEntity*& fe, size_t& id) -> bool
+    {
+        const char* name = nullptr;
+        if(item->QueryStringAttribute("joint", &name) == XML_SUCCESS)
+        {
+            Robot* rob;
+            for(unsigned int i = 0; (rob = sm_->GetRobot(i)) != nullptr; ++i)
+            {
+                if(rob->GetType() != RobotType::FEATHERSTONE)
+                    continue;
+                fe = static_cast<FeatherstoneRobot*>(rob)->GetDynamics();
+                for(id = 0; id < fe->GetNumOfJoints(); ++id)
+                    if(fe->GetJointName(id) == name)
+                        return true;
+            }
+        }
+        log.Print(MessageType::ERROR, "Invalid joint name in '%s' of glue '%s'!", item->Name(), glue->GetName().c_str());
+        return false;
+    };
+
+    FeatherstoneEntity* fe = nullptr;
+    size_t jointId = 0;
+    XMLElement* item;
+    if((item = element->FirstChildElement("release")) != nullptr)
+    {
+        Scalar angle(0);
+        if(!findJoint(item, fe, jointId))
+            return false;
+        if(item->QueryAttribute("angle", &angle) != XML_SUCCESS || angle == Scalar(0))
+        {
+            log.Print(MessageType::ERROR, "Release of glue '%s' has to have an angle different from zero!", glue->GetName().c_str());
+            return false;
+        }
+        glue->SetRelease(fe, jointId, angle);
+    }
+
+    if((item = element->FirstChildElement("spring")) != nullptr)
+    {
+        const char* axisStr = nullptr;
+        Vector3 axis;
+        Scalar stiffness(0);
+        Scalar compression(0);
+        if(item->QueryStringAttribute("axis", &axisStr) != XML_SUCCESS || !ParseVector(axisStr, axis) || axis.fuzzyZero()
+           || item->QueryAttribute("stiffness", &stiffness) != XML_SUCCESS || stiffness <= Scalar(0)
+           || item->QueryAttribute("compression", &compression) != XML_SUCCESS || compression <= Scalar(0))
+        {
+            log.Print(MessageType::ERROR, "Spring of glue '%s' not properly defined!", glue->GetName().c_str());
+            return false;
+        }
+        glue->SetSpring(axis, stiffness, compression);
+    }
+
+    for(item = element->FirstChildElement("jaw"); item != nullptr; item = item->NextSiblingElement("jaw"))
+    {
+        if(!findJoint(item, fe, jointId))
+            return false;
+        glue->AddJaw(fe, jointId);
+    }
+    return true;
+}
+
 bool ScenarioParser::CopyNode(XMLNode* destParent, const XMLNode* src)
 {
     //Should not happen, could maybe return false

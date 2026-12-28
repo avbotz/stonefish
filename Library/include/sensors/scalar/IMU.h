@@ -61,11 +61,17 @@ namespace sf
         /*!
          \param angleStdDev standard deviation of the angle measurement noise for each axis
          \param angularVelocityStdDev standard deviation of the angular velocity measurement noise for each axis
-         \param yawAngleDrift drift of the yaw angle measurement due to gyroscope bias [rad s^-1]
+         \param yawAngleDrift drift of the yaw angle due to gyroscope bias, also measured as an angular velocity around the vertical [rad s^-1]
          \param linearAccelerationStdDev the standard deviation of the acceleration measurement for each axis
          */
         void SetNoise(Vector3 angleStdDev, Vector3 angularVelocityStdDev, Scalar yawAngleDrift, Vector3 linearAccelerationStdDev);
         
+        //! A method used to set the share of every turn around the vertical that is added to it, in the yaw angle and in the angular velocity.
+        /*!
+         \param error the scale error of the gyroscope around the vertical (0 for a perfect scale)
+         */
+        void SetYawScaleError(Scalar error);
+
         //! A method returning the type of the scalar sensor.
         ScalarSensorType GetScalarSensorType() const override;
 
@@ -80,6 +86,7 @@ namespace sf
 
         private:
             Scalar yawDriftRate_;
-            Scalar accumulatedYawDrift_;
+            Scalar yawScaleError_;
+            Scalar accumulatedYawError_;
     };
 }

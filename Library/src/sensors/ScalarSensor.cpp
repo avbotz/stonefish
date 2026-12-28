@@ -28,6 +28,7 @@
 #include "core/SimulationApp.h"
 #include "core/SimulationManager.h"
 #include "sensors/Sample.h"
+#include <algorithm>
 #include <random>
 
 namespace sf
@@ -35,7 +36,7 @@ namespace sf
 
 ScalarSensor::ScalarSensor(std::string_view uniqueName, Scalar frequency, long int historyLength) 
     : Sensor(uniqueName, frequency), sampleCount_(0), historyLen_(historyLength), latency_(0), latencyJitter_(0),
-      dropoutRate_(0), dropoutDuration_(0), dropoutEnd_(-1), lastSampleTime_(-1), immediate_(false), delivered_(false)
+      lastSampleTime_(-1), immediate_(false), delivered_(false)
 {
 }
 
@@ -70,16 +71,29 @@ void ScalarSensor::SetChannelResolution(size_t channel, Scalar resolution)
         channels_[channel].resolution = btMax(resolution, Scalar(0));
 }
 
+void ScalarSensor::SetScaleError(QuantityType type, Scalar error)
+{
+    for(size_t i=0; i<channels_.size(); ++i)
+        if(channels_[i].type == type)
+            SetChannelScaleError(i, error);
+}
+
+void ScalarSensor::SetChannelScaleError(size_t channel, Scalar error)
+{
+    if(channel < channels_.size())
+        channels_[channel].scaleError = error;
+}
+
 void ScalarSensor::SetLatency(Scalar latency, Scalar jitterStdDev)
 {
     latency_ = btMax(latency, Scalar(0));
     latencyJitter_ = btMax(jitterStdDev, Scalar(0));
 }
 
-void ScalarSensor::SetDropouts(Scalar rate, Scalar meanDuration)
+void ScalarSensor::AddDropouts(Scalar rate, Scalar duration, bool exponential)
 {
-    dropoutRate_ = btMax(rate, Scalar(0));
-    dropoutDuration_ = btMax(meanDuration, Scalar(0));
+    if(rate > Scalar(0))
+        dropouts_.push_back({rate, btMax(duration, Scalar(0)), exponential, Scalar(-1)});
 }
 
 Scalar ScalarSensor::GetLatency() const
@@ -89,7 +103,8 @@ Scalar ScalarSensor::GetLatency() const
 
 bool ScalarSensor::IsInDropout() const
 {
-    return SimulationApp::GetApp()->GetSimulationManager()->GetSimulationTime() < dropoutEnd_;
+    Scalar now = SimulationApp::GetApp()->GetSimulationManager()->GetSimulationTime();
+    return std::any_of(dropouts_.begin(), dropouts_.end(), [now](const Dropouts& d){ return now < d.end; });
 }
 
 const Sample& ScalarSensor::GetLastSample() const
@@ -143,7 +158,8 @@ void ScalarSensor::Reset()
 {
     ClearHistory();
     pending_.clear();
-    dropoutEnd_ = Scalar(-1);
+    for(Dropouts& d : dropouts_)
+        d.end = Scalar(-1);
     lastSampleTime_ = Scalar(-1);
     for(size_t i=0; i<channels_.size(); ++i) //New constant part of the bias (turn-on bias)
         channels_[i].bias = channels_[i].biasStdDev > Scalar(0) ?
@@ -151,6 +167,23 @@ void ScalarSensor::Reset()
     immediate_ = true; //The initial measurement is always available
     Sensor::Reset();
     immediate_ = false;
+}
+
+bool ScalarSensor::IsLost(Scalar now, Scalar dt)
+{
+    bool lost = false;
+    for(Dropouts& d : dropouts_)
+    {
+        if(now >= d.end && dt > Scalar(0)
+           && std::uniform_real_distribution<Scalar>(Scalar(0), Scalar(1))(randomGenerator) < Scalar(1) - btExp(-d.rate * dt))
+        {
+            Scalar duration = d.exponential && d.duration > Scalar(0) ?
+                std::exponential_distribution<Scalar>(Scalar(1)/d.duration)(randomGenerator) : d.duration;
+            d.end = now + duration + Scalar(1e-9);
+        }
+        lost = lost || now < d.end;
+    }
+    return lost;
 }
 
 void ScalarSensor::AddSampleToHistory(std::unique_ptr<Sample> sample)
@@ -172,10 +205,10 @@ void ScalarSensor::AddSampleToHistory(std::unique_ptr<Sample> sample)
             ch.bias += std::normal_distribution<Scalar>(Scalar(0), ch.biasWalk * btSqrt(dt))(randomGenerator);
         }
         
-        //Add bias and noise
+        //Add scale error, bias and noise
         if(data[i] < ch.rangeMax && data[i] > ch.rangeMin)
         {
-            data[i] += ch.bias;
+            data[i] += ch.scaleError * data[i] + ch.bias;
             if(ch.stdDev > Scalar(0))
                 data[i] += ch.noise(randomGenerator);
         }
@@ -197,17 +230,9 @@ void ScalarSensor::AddSampleToHistory(std::unique_ptr<Sample> sample)
         return;
     }
 
-    //Dropouts: the measurement is lost
-    if(dropoutRate_ > Scalar(0))
-    {
-        if(now >= dropoutEnd_ && dt > Scalar(0)
-           && std::uniform_real_distribution<Scalar>(Scalar(0), Scalar(1))(randomGenerator) < Scalar(1) - btExp(-dropoutRate_ * dt))
-            dropoutEnd_ = now + (dropoutDuration_ > Scalar(0) ? 
-                std::exponential_distribution<Scalar>(Scalar(1)/dropoutDuration_)(randomGenerator) : Scalar(0)) + Scalar(1e-9);
-        if(now < dropoutEnd_)
-            return;
-    }
-    
+    if(IsLost(now, dt))
+        return;
+
     //Latency: the measurement becomes available later
     if(latency_ > Scalar(0) || latencyJitter_ > Scalar(0))
     {

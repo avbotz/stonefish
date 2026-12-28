@@ -53,13 +53,15 @@ Besides the white noise defined separately for each type of sensor, all sensors 
 
 1) **Latency** - a measurement becomes available some time after it was taken. The timestamp of the measurement remains the time when it was taken. An optional ``jitter`` is the standard deviation of the latency.
 
-2) **Dropouts** - periods of time, starting at random, in which the sensor delivers no measurements. They are defined by the mean number of dropouts per second (``rate``) and the mean ``duration`` of a dropout (exponential distribution).
+2) **Dropouts** - periods of time, starting at random, in which the sensor delivers no measurements. They are defined by the mean number of dropouts per second (``rate``) and the mean ``duration`` of a dropout (exponential distribution), or the duration of every dropout if ``exponential`` is ``false``. This element can be repeated, for dropouts of different causes.
 
 3) **Bias** - a sum of a constant offset, drawn from a normal distribution with the standard deviation ``initial`` every time the sensor is reset (turn-on bias), and an offset that changes slowly: a random walk driven by a white noise of intensity ``random_walk`` [unit s\ :sup:`-1/2`], or a first-order Gauss-Markov process if a ``correlation_time`` [s] is defined.
 
 4) **Resolution** - the measurement is rounded to a multiple of the defined ``value`` (quantization).
 
-The bias and the resolution are defined for all channels of the sensor that measure a ``quantity`` of the same type (``length``, ``angle``, ``velocity``, ``angular_velocity``, ``acceleration``, ``force``, ``torque``, ``current``, ``pressure`` or ``unitless``), or for a single ``channel`` selected by its index. These elements can be repeated.
+5) **Scale** - a constant share ``error`` of the measured value is added to it.
+
+The bias, the resolution and the scale are defined for all channels of the sensor that measure a ``quantity`` of the same type (``length``, ``angle``, ``velocity``, ``angular_velocity``, ``acceleration``, ``force``, ``torque``, ``current``, ``pressure`` or ``unitless``), or for a single ``channel`` selected by its index. These elements can be repeated.
 
 .. code-block:: xml
     
@@ -67,19 +69,23 @@ The bias and the resolution are defined for all channels of the sensor that meas
        <!-- IMU definitions here -->
        <latency value="0.02" jitter="0.002"/>
        <dropouts rate="0.01" duration="0.5"/>
+       <dropouts rate="0.001" duration="3.0" exponential="false"/>
        <bias quantity="angular_velocity" initial="0.002" random_walk="0.00002" correlation_time="300.0"/>
        <bias channel="2" random_walk="0.0001"/> <!-- yaw angle -->
        <resolution quantity="acceleration" value="0.001"/>
+       <scale quantity="acceleration" error="0.002"/>
     </sensor>
 
 .. code-block:: cpp
 
     std::unique_ptr<sf::IMU> imu = std::make_unique<sf::IMU>(...);
     imu->SetLatency(0.02, 0.002);
-    imu->SetDropouts(0.01, 0.5);
+    imu->AddDropouts(0.01, 0.5);
+    imu->AddDropouts(0.001, 3.0, false);
     imu->SetBias(sf::QuantityType::ANGULAR_VELOCITY, 0.002, 0.00002, 300.0);
     imu->SetChannelBias(2, 0.0, 0.0001);
     imu->SetResolution(sf::QuantityType::ACCELERATION, 0.001);
+    imu->SetScaleError(sf::QuantityType::ACCELERATION, 0.002);
 
 Plugins
 =======
@@ -264,13 +270,13 @@ The gyroscope measures the angular velocities of the link, around three perpendi
 IMU
 ---
 
-The inertial measurement unit (IMU) measures the orientation, angular velocities, and linear accelerations of the link. The angular velocity and linear acceleration measurement ranges and the standard deviation of angle, angular velocity, and linear acceleration measurements can be optionally defined, for each axis. Additionally, the IMU yaw angle drift rate can be specified.
+The inertial measurement unit (IMU) measures the orientation, angular velocities, and linear accelerations of the link. The angular velocity and linear acceleration measurement ranges and the standard deviation of angle, angular velocity, and linear acceleration measurements can be optionally defined, for each axis. Additionally, the errors of the gyroscope around the vertical, which add up in the yaw angle, can be specified: a drift rate (``yaw_drift``) and a share of every turn (``yaw_scale``).
 
 .. code-block:: xml
 
     <sensor name="IMU" rate="10.0" type="imu">
         <range angular_velocity="10.0 10.0 5.0" linear_acceleration="10.0 10.0 10.0"/>
-        <noise angle="0.1 0.1 0.5" angular_velocity="0.05 0.05 0.05" yaw_drift="0.001" linear_acceleration="0.1 0.1 0.1"/>
+        <noise angle="0.1 0.1 0.5" angular_velocity="0.05 0.05 0.05" yaw_drift="0.001" yaw_scale="0.003" linear_acceleration="0.1 0.1 0.1"/>
         <history samples="1"/>
         <origin xyz="0.1 0.0 0.0" rpy="0.0 0.0 0.0"/>
         <link name="Link1"/>
@@ -283,6 +289,7 @@ The inertial measurement unit (IMU) measures the orientation, angular velocities
     std::unique_ptr<sf::IMU> imu = std::make_unique<sf::IMU>("IMU", 10.0, 1);
     imu->SetRange(sf::Vector3(10.0, 10.0, 5.0), sf::Vector3(10.0, 10.0, 10.0));
     imu->SetNoise(sf::Vector3(0.1, 0.1, 0.5), sf::Vector3(0.05, 0.05, 0.05), 0.001, sf::Vector3(0.1, 0.1, 0.1));
+    imu->SetYawScaleError(0.003);
     robot->AddLinkSensor(std::move(imu), "Link1", sf::Transform(sf::Quaternion(0.0, 0.0, 0.0), sf::Vector3(0.1, 0.0, 0.0)));
 
 Odometry

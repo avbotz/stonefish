@@ -23,6 +23,7 @@
 //  Copyright (c) 2019-2026 Patryk Cieslak. All rights reserved.
 //
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include "core/ScenarioParser.h"
@@ -2913,107 +2914,99 @@ std::unique_ptr<Sensor, SensorDeleter> ScenarioParser::ParseSensor(XMLElement* e
 
 bool ScenarioParser::ParseSensorErrors(XMLElement* element, Sensor* sensor, const std::string& sensorName)
 {
-    XMLElement* latency = element->FirstChildElement("latency");
-    XMLElement* dropouts = element->FirstChildElement("dropouts");
-    XMLElement* bias = element->FirstChildElement("bias");
-    XMLElement* resolution = element->FirstChildElement("resolution");
-    if(latency == nullptr && dropouts == nullptr && bias == nullptr && resolution == nullptr)
+    static const std::vector<const char*> errors = {"latency", "dropouts", "bias", "resolution", "scale"};
+    if(std::none_of(errors.begin(), errors.end(), [element](const char* name){ return element->FirstChildElement(name) != nullptr; }))
         return true;
 
     ScalarSensor* scalar = dynamic_cast<ScalarSensor*>(sensor);
     if(scalar == nullptr)
     {
-        log.Print(MessageType::WARNING, "Latency, dropouts, bias and resolution of sensor '%s' ignored (only supported by scalar sensors)!", sensorName.c_str());
+        log.Print(MessageType::WARNING, "Latency, dropouts, bias, resolution and scale of sensor '%s' ignored (only supported by scalar sensors)!", sensorName.c_str());
         return true;
     }
 
-    if(latency != nullptr)
+    auto invalid = [&](const char* what) -> bool
     {
-        Scalar value;
-        Scalar jitter(0);
-        if(latency->QueryAttribute("value", &value) != XML_SUCCESS || value < Scalar(0))
-        {
-            log.Print(MessageType::ERROR, "Latency of sensor '%s' not properly defined!", sensorName.c_str());
-            return false;
-        }
-        latency->QueryAttribute("jitter", &jitter);
-        scalar->SetLatency(value, jitter);
-    }
-
-    if(dropouts != nullptr)
-    {
-        Scalar rate, duration;
-        if(dropouts->QueryAttribute("rate", &rate) != XML_SUCCESS || rate < Scalar(0)
-           || dropouts->QueryAttribute("duration", &duration) != XML_SUCCESS || duration < Scalar(0))
-        {
-            log.Print(MessageType::ERROR, "Dropouts of sensor '%s' not properly defined!", sensorName.c_str());
-            return false;
-        }
-        scalar->SetDropouts(rate, duration);
-    }
+        log.Print(MessageType::ERROR, "%s of sensor '%s' not properly defined!", what, sensorName.c_str());
+        return false;
+    };
 
     //Channels are selected by their index or by the type of quantity they measure
-    auto parseQuantity = [](const std::string& str, QuantityType& type) -> bool
+    auto forChannels = [&](XMLElement* item, const char* what, auto setChannel, auto setQuantity) -> bool
     {
         static const std::map<std::string, QuantityType> quantities = {
             {"unitless", QuantityType::UNITLESS}, {"length", QuantityType::LENGTH}, {"angle", QuantityType::ANGLE},
             {"velocity", QuantityType::VELOCITY}, {"angular_velocity", QuantityType::ANGULAR_VELOCITY}, 
             {"acceleration", QuantityType::ACCELERATION}, {"force", QuantityType::FORCE}, {"torque", QuantityType::TORQUE},
             {"current", QuantityType::CURRENT}, {"pressure", QuantityType::PRESSURE}};
-        auto it = quantities.find(str);
-        if(it == quantities.end())
+        unsigned int channel;
+        const char* quantity = nullptr;
+        if(item->QueryAttribute("channel", &channel) == XML_SUCCESS && channel < scalar->GetNumOfChannels())
+            setChannel(channel);
+        else if(item->QueryStringAttribute("quantity", &quantity) == XML_SUCCESS && quantities.count(quantity) > 0)
+            setQuantity(quantities.at(quantity));
+        else
+        {
+            log.Print(MessageType::ERROR, "%s of sensor '%s' has to be defined for a valid channel or type of quantity!", what, sensorName.c_str());
             return false;
-        type = it->second;
+        }
         return true;
     };
 
-    for(; bias != nullptr; bias = bias->NextSiblingElement("bias"))
+    if(XMLElement* item = element->FirstChildElement("latency"))
+    {
+        Scalar value;
+        Scalar jitter(0);
+        if(item->QueryAttribute("value", &value) != XML_SUCCESS || value < Scalar(0))
+            return invalid("Latency");
+        item->QueryAttribute("jitter", &jitter);
+        scalar->SetLatency(value, jitter);
+    }
+
+    for(XMLElement* item = element->FirstChildElement("dropouts"); item != nullptr; item = item->NextSiblingElement("dropouts"))
+    {
+        Scalar rate, duration;
+        bool exponential = true;
+        if(item->QueryAttribute("rate", &rate) != XML_SUCCESS || rate < Scalar(0)
+           || item->QueryAttribute("duration", &duration) != XML_SUCCESS || duration < Scalar(0))
+            return invalid("Dropouts");
+        item->QueryAttribute("exponential", &exponential);
+        scalar->AddDropouts(rate, duration, exponential);
+    }
+
+    for(XMLElement* item = element->FirstChildElement("bias"); item != nullptr; item = item->NextSiblingElement("bias"))
     {
         Scalar initial(0);
         Scalar walk(0);
         Scalar corrTime(0);
-        bias->QueryAttribute("initial", &initial);
-        bias->QueryAttribute("random_walk", &walk);
-        bias->QueryAttribute("correlation_time", &corrTime);
-        const char* quantity = nullptr;
-        unsigned int channel;
-        QuantityType type;
+        item->QueryAttribute("initial", &initial);
+        item->QueryAttribute("random_walk", &walk);
+        item->QueryAttribute("correlation_time", &corrTime);
         if(initial < Scalar(0) || walk < Scalar(0) || corrTime < Scalar(0))
-        {
-            log.Print(MessageType::ERROR, "Bias of sensor '%s' not properly defined!", sensorName.c_str());
+            return invalid("Bias");
+        if(!forChannels(item, "Bias", [&](size_t channel){ scalar->SetChannelBias(channel, initial, walk, corrTime); },
+                        [&](QuantityType type){ scalar->SetBias(type, initial, walk, corrTime); }))
             return false;
-        }
-        if(bias->QueryAttribute("channel", &channel) == XML_SUCCESS && channel < scalar->GetNumOfChannels())
-            scalar->SetChannelBias(channel, initial, walk, corrTime);
-        else if(bias->QueryStringAttribute("quantity", &quantity) == XML_SUCCESS && parseQuantity(std::string(quantity), type))
-            scalar->SetBias(type, initial, walk, corrTime);
-        else
-        {
-            log.Print(MessageType::ERROR, "Bias of sensor '%s' has to be defined for a valid channel or type of quantity!", sensorName.c_str());
-            return false;
-        }
     }
 
-    for(; resolution != nullptr; resolution = resolution->NextSiblingElement("resolution"))
+    for(XMLElement* item = element->FirstChildElement("resolution"); item != nullptr; item = item->NextSiblingElement("resolution"))
     {
         Scalar value;
-        const char* quantity = nullptr;
-        unsigned int channel;
-        QuantityType type;
-        if(resolution->QueryAttribute("value", &value) != XML_SUCCESS || value < Scalar(0))
-        {
-            log.Print(MessageType::ERROR, "Resolution of sensor '%s' not properly defined!", sensorName.c_str());
+        if(item->QueryAttribute("value", &value) != XML_SUCCESS || value < Scalar(0))
+            return invalid("Resolution");
+        if(!forChannels(item, "Resolution", [&](size_t channel){ scalar->SetChannelResolution(channel, value); },
+                        [&](QuantityType type){ scalar->SetResolution(type, value); }))
             return false;
-        }
-        if(resolution->QueryAttribute("channel", &channel) == XML_SUCCESS && channel < scalar->GetNumOfChannels())
-            scalar->SetChannelResolution(channel, value);
-        else if(resolution->QueryStringAttribute("quantity", &quantity) == XML_SUCCESS && parseQuantity(std::string(quantity), type))
-            scalar->SetResolution(type, value);
-        else
-        {
-            log.Print(MessageType::ERROR, "Resolution of sensor '%s' has to be defined for a valid channel or type of quantity!", sensorName.c_str());
+    }
+
+    for(XMLElement* item = element->FirstChildElement("scale"); item != nullptr; item = item->NextSiblingElement("scale"))
+    {
+        Scalar error;
+        if(item->QueryAttribute("error", &error) != XML_SUCCESS)
+            return invalid("Scale");
+        if(!forChannels(item, "Scale", [&](size_t channel){ scalar->SetChannelScaleError(channel, error); },
+                        [&](QuantityType type){ scalar->SetScaleError(type, error); }))
             return false;
-        }
     }
 
     return true;

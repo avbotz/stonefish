@@ -65,6 +65,7 @@ namespace sf
         Scalar biasCorrelationTime; //Correlation time of the varying bias [s] (0 for a pure random walk)
         Scalar bias; //Current bias
         Scalar resolution; //Quantization step of the measurement (0 for no quantization)
+        Scalar scaleError; //Share of the measured value added to it (0 for a perfect scale)
         
         //! A constructor.
         /*!
@@ -72,7 +73,7 @@ namespace sf
          \param type_ a type of quantity represented by channel data
          */
         SensorChannel(std::string_view name_, QuantityType type_) : name(name_), type(type_), stdDev(0), rangeMin(-BT_LARGE_FLOAT), rangeMax(BT_LARGE_FLOAT),
-            biasStdDev(0), biasWalk(0), biasCorrelationTime(0), bias(0), resolution(0) {}
+            biasStdDev(0), biasWalk(0), biasCorrelationTime(0), bias(0), resolution(0), scaleError(0) {}
         
         //! A method used to set standard deviation of the measurement
         /*!
@@ -182,6 +183,20 @@ namespace sf
          */
         void SetChannelResolution(size_t channel, Scalar resolution);
 
+        //! A method used to define the scale error of all channels measuring a quantity of a specified type.
+        /*!
+         \param type the type of quantity measured by the channels
+         \param error the share of the measured value which is added to it (0 for a perfect scale)
+         */
+        void SetScaleError(QuantityType type, Scalar error);
+
+        //! A method used to define the scale error of one channel.
+        /*!
+         \param channel the index of the channel
+         \param error the share of the measured value which is added to it (0 for a perfect scale)
+         */
+        void SetChannelScaleError(size_t channel, Scalar error);
+
         //! A method used to define the latency of the sensor: the time between a measurement and the moment it becomes available.
         //! The timestamp of a sample remains the time of the measurement.
         /*!
@@ -190,12 +205,14 @@ namespace sf
          */
         void SetLatency(Scalar latency, Scalar jitterStdDev = Scalar(0));
 
-        //! A method used to define the dropouts of the sensor: periods of time, starting at random, in which no measurements are available.
+        //! A method used to add dropouts to the sensor: periods of time, starting at random, in which no measurements are available.
         /*!
-         \param rate the mean number of dropouts per second [s^-1] (0 to disable)
-         \param meanDuration the mean duration of a dropout [s] (exponential distribution)
+         Dropouts of different causes, each with their own rate and duration, are added one after another and overlap at random.
+         \param rate the mean number of dropouts per second, counted from the end of the last one [s^-1]
+         \param duration the duration of a dropout [s]
+         \param exponential a flag specifying if the duration is the mean of an exponential distribution or that of every dropout
          */
-        void SetDropouts(Scalar rate, Scalar meanDuration);
+        void AddDropouts(Scalar rate, Scalar duration, bool exponential = true);
 
         //! A method returning the mean latency of the sensor [s].
         Scalar GetLatency() const;
@@ -214,14 +231,21 @@ namespace sf
         size_t sampleCount_;
         
     private:
+        struct Dropouts
+        {
+            Scalar rate;
+            Scalar duration;
+            bool exponential;
+            Scalar end; //Simulation time at which the current dropout ends
+        };
+
+        bool IsLost(Scalar now, Scalar dt);
         void DeliverSample(std::unique_ptr<Sample> s);
 
         long int historyLen_;
         Scalar latency_;
         Scalar latencyJitter_;
-        Scalar dropoutRate_;
-        Scalar dropoutDuration_;
-        Scalar dropoutEnd_; //Simulation time at which the current dropout ends
+        std::vector<Dropouts> dropouts_;
         Scalar lastSampleTime_; //Simulation time of the last measurement
         bool immediate_; //Samples are delivered immediately (reset of the sensor)
         bool delivered_; //A sample became available in the current update

@@ -47,7 +47,8 @@ IMU::IMU(std::string_view uniqueName, Scalar frequency, int historyLength) : Lin
     channels_.push_back(SensorChannel("Linear acceleration Z", QuantityType::ACCELERATION));
     
     yawDriftRate_ = Scalar(0);
-    accumulatedYawDrift_ = Scalar(0);
+    yawScaleError_ = Scalar(0);
+    accumulatedYawError_ = Scalar(0);
 }
 
 void IMU::InternalUpdate(Scalar dt)
@@ -62,9 +63,12 @@ void IMU::InternalUpdate(Scalar dt)
     Scalar yaw, pitch, roll;
     imuTrans.getBasis().getEulerYPR(yaw, pitch, roll);
     
-    //accumulate and add drift
-    accumulatedYawDrift_ += yawDriftRate_ * dt;
-    yaw += accumulatedYawDrift_;
+    //what the gyroscope measures wrong around the vertical adds up in the yaw angle
+    Vector3 vertical = imuTrans.getBasis().inverse() * Vector3(0,0,1);
+    Scalar yawRateError = yawDriftRate_ + yawScaleError_ * av.dot(vertical);
+    av += yawRateError * vertical;
+    yaw += accumulatedYawError_;
+    accumulatedYawError_ += yawRateError * dt; //for the next measurement, as the time step of the initial one means nothing
 
     //get acceleration
     Vector3 R = imuTrans.getOrigin() - attach_->GetCgTransform().getOrigin();
@@ -82,7 +86,7 @@ void IMU::InternalUpdate(Scalar dt)
 void IMU::Reset()
 {
     ScalarSensor::Reset();
-    accumulatedYawDrift_ = Scalar(0);
+    accumulatedYawError_ = Scalar(0);
 }
 
 void IMU::SetRange(Vector3 angularVelocityMax, Vector3 linearAccelerationMax)
@@ -115,6 +119,11 @@ void IMU::SetNoise(Vector3 angleStdDev, Vector3 angularVelocityStdDev, Scalar ya
     yawDriftRate_ = yawAngleDrift;
 }
 
+void IMU::SetYawScaleError(Scalar error)
+{
+    yawScaleError_ = error;
+}
+
 ScalarSensorType IMU::GetScalarSensorType() const
 {
     return ScalarSensorType::IMU;
@@ -143,6 +152,7 @@ ConstructInfo IMU::GetConstructInfo()
     node.attributes.clear();
     node.optional = true;
     node.attributes.insert({"yaw_drift", {ConstructInfoValueType::SCALAR, true}});
+    node.attributes.insert({"yaw_scale", {ConstructInfoValueType::SCALAR, true}});
     node.attributes.insert({"angle", {ConstructInfoValueType::VECTOR3, true}});
     node.attributes.insert({"angular_velocity", {ConstructInfoValueType::VECTOR3, true}});  
     node.attributes.insert({"linear_acceleration", {ConstructInfoValueType::VECTOR3, true}});
@@ -182,6 +192,9 @@ std::unique_ptr<IMU> IMU::Construct(std::string_view uniqueName, Scalar frequenc
     value = info.nodes.at("noise").attributes.at("yaw_drift");
     if (value.valid)
         yawDrift = std::get<Scalar>(value.value);
+    value = info.nodes.at("noise").attributes.at("yaw_scale");
+    if (value.valid)
+        sensor->SetYawScaleError(std::get<Scalar>(value.value));
     value = info.nodes.at("noise").attributes.at("angle");
     if (value.valid)
         angle = std::get<Vector3>(value.value);

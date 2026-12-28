@@ -18,6 +18,7 @@ The changelog of the library code is presented below. **Breaking changes** were 
 - Replaced OpenMP parallelization with a proper implementation of a thread pool
 - Added support for glueing dynamic bodies to robot links
 - Added glue which is released by a joint of a robot, pushes with a spring or is a grip of jaws
+- *Fixed the pose of a robot whose base link has a mesh with an origin of its own (the mesh was placed there instead of the link)*
 - Added an option to define the output data format for all sonar types
 - Disabled selection of static planes in the 3D view
 - Fixed memory leaks mainly caused by contact processing

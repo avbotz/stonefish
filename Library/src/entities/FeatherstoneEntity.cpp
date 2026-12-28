@@ -169,7 +169,7 @@ void FeatherstoneEntity::SetBaseRenderable(bool render)
 
 void FeatherstoneEntity::SetBaseTransform(const Transform& trans)
 {
-    Transform T0 = trans * links_[0].solid->GetCG2CTransform().inverse();
+    Transform T0 = trans * links_[0].solid->GetCG2OTransform().inverse();
     multiBody_->getBaseCollider()->setWorldTransform(T0);
     multiBody_->setBaseWorldTransform(T0);
     

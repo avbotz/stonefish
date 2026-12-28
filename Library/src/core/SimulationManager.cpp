@@ -1443,6 +1443,17 @@ std::string SimulationManager::CreateLook(std::string_view name, Color color, fl
         return "";
 }
 
+static Material GetSolidMaterial(const btCollisionObjectWrapper* wrap, int index)
+{
+    while(wrap->m_parent != nullptr)
+        wrap = wrap->m_parent;
+    const SolidEntity* solid = static_cast<const SolidEntity*>(wrap->getCollisionShape()->getUserPointer());
+    if(solid->GetSolidType() != SolidType::COMPOUND)
+        return solid->GetMaterial();
+    const Compound* compound = static_cast<const Compound*>(solid);
+    return compound->getMaterial(compound->GetPartId(index));
+}
+
 bool SimulationManager::CustomMaterialCombinerCallback(btManifoldPoint& cp,	const btCollisionObjectWrapper* colObj0Wrap,int partId0,int index0,const btCollisionObjectWrapper* colObj1Wrap,int partId1,int index1)
 {
     //Retrieve entities associated with colliding objects
@@ -1475,10 +1486,7 @@ bool SimulationManager::CustomMaterialCombinerCallback(btManifoldPoint& cp,	cons
     else if(ent0->GetType() == EntityType::SOLID)
     {
         SolidEntity* sent0 = (SolidEntity*)ent0;
-        if(sent0->GetSolidType() == SolidType::COMPOUND)
-            mat0 = ((Compound*)sent0)->getMaterial(((Compound*)sent0)->GetPartId(index0));
-        else
-            mat0 = sent0->GetMaterial();
+        mat0 = GetSolidMaterial(colObj0Wrap, index0);
         //Contact point relative to CG, expressed in the world frame (as expected by GetLinearVelocityInLocalPoint)
         Vector3 relPoint0 = cp.getPositionWorldOnA() - colObj0Wrap->getCollisionObject()->getWorldTransform().getOrigin();
         contactVelocity0 = sent0->GetLinearVelocityInLocalPoint(relPoint0);
@@ -1506,10 +1514,7 @@ bool SimulationManager::CustomMaterialCombinerCallback(btManifoldPoint& cp,	cons
     else if(ent1->GetType() == EntityType::SOLID)
     {
         SolidEntity* sent1 = (SolidEntity*)ent1;
-        if(sent1->GetSolidType() == SolidType::COMPOUND)
-            mat1 = ((Compound*)sent1)->getMaterial(((Compound*)sent1)->GetPartId(index1));
-        else
-            mat1 = sent1->GetMaterial();
+        mat1 = GetSolidMaterial(colObj1Wrap, index1);
         //Contact point relative to CG, expressed in the world frame (as expected by GetLinearVelocityInLocalPoint)
         Vector3 relPoint1 = cp.getPositionWorldOnB() - colObj1Wrap->getCollisionObject()->getWorldTransform().getOrigin();
         contactVelocity1 = sent1->GetLinearVelocityInLocalPoint(relPoint1);

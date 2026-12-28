@@ -82,6 +82,8 @@ A glue is defined according to the following syntax:
         <second_body name="Body2"/>
     </glue>
 
+The first body carries the second one: contacts of the second body act on the first one, except for those with other links of the same robot, and the joint has its pivot in the second one. The second body should therefore be the lighter one, such as a torpedo in the tube of a vehicle.
+
 A glue can also work by itself, as a mechanism of the robot would:
 
 .. code-block:: xml

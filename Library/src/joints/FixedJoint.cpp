@@ -181,6 +181,7 @@ void FixedJoint::AddToSimulation(SimulationManager* sm)
     if(attached_)
         return;
     Joint::AddToSimulation(sm);
+    jSolidB_->SetCarrier(jSolidA_, sm);
     attached_ = true;
     push_.reset();
 }
@@ -190,6 +191,7 @@ void FixedJoint::RemoveFromSimulation(SimulationManager* sm)
     if(!attached_)
         return;
     Joint::RemoveFromSimulation(sm);
+    jSolidB_->SetCarrier(nullptr, sm);
     attached_ = false;
 }
 

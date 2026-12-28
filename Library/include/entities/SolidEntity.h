@@ -437,6 +437,19 @@ namespace sf
          */
         void GetAabb(Vector3& min, Vector3& max);
         
+        //! A method used to make the contacts of the body act on another body, to which it is fixed.
+        /*!
+         \param carrier a pointer to the body that carries this one, or nullptr
+         \param sm a pointer to the simulation manager
+         */
+        void SetCarrier(SolidEntity* carrier, SimulationManager* sm);
+
+        //! A method returning the body on which the contacts of this one act, or nullptr if they act on itself.
+        SolidEntity* GetCarrier() const;
+
+        //! A method returning the collision object of the body.
+        btCollisionObject* GetCollisionObject() const;
+
         //! A method used to set if the body CG should be rendered.
         void SetDisplayCoordSys(bool enabled);
         
@@ -458,6 +471,7 @@ namespace sf
         
         //Body
         std::unique_ptr<btMultiBodyLinkCollider> multibodyCollider_;
+        SolidEntity* carrier_;
         
         std::shared_ptr<Mesh> phyMesh_; //Mesh used for physics calculation
         Scalar thick_;

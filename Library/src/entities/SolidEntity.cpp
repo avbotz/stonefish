@@ -101,6 +101,7 @@ SolidEntity::SolidEntity(std::string_view uniqueName, PhysicsSettings phy, std::
     angularAcc_.setZero();
     
     //Set pointers
+    carrier_ = nullptr;
     graObjectId_ = -1;
     phyObjectId_ = -1;
     dm_ = DisplayMode::GRAPHICAL;
@@ -1200,6 +1201,7 @@ void SolidEntity::BuildRigidBody(btDynamicsWorld* world)
             shape->addChildShape(T_CG2C_, shape0.release());
         }
         collisionShape_ = std::move(shape);
+        collisionShape_->setUserPointer(this);
         
         //Construct Bullet rigid body
         Scalar M = GetAugmentedMass();
@@ -1250,6 +1252,7 @@ void SolidEntity::BuildMultibodyLinkCollider(btMultiBody *mb, unsigned int child
         }
         shape->setMargin(Scalar(0));
         collisionShape_ = std::move(shape);
+        collisionShape_->setUserPointer(this);
         
         //Construct Bullet multi-body link
         multibodyCollider_ = std::make_unique<btMultiBodyLinkCollider>(mb, child - 1);
@@ -1277,6 +1280,25 @@ void SolidEntity::BuildMultibodyLinkCollider(btMultiBody *mb, unsigned int child
         
         cInfo("Built multibody link %s (mass[kg]: %1.3lf; inertia[kgm2]: %1.3lf, %1.3lf, %1.3lf; volume[cm3]: %1.1lf)", GetName().c_str(), mass_, Ipri_.x(), Ipri_.y(), Ipri_.z(), volume_*1e6);
     }
+}
+
+void SolidEntity::SetCarrier(SolidEntity* carrier, SimulationManager* sm)
+{
+    carrier_ = carrier;
+    btSoftMultiBodyDynamicsWorld* world = sm->GetDynamicsWorld();
+    world->getPairCache()->cleanProxyFromPairs(GetCollisionObject()->getBroadphaseHandle(), world->getDispatcher());
+}
+
+SolidEntity* SolidEntity::GetCarrier() const
+{
+    return carrier_;
+}
+
+btCollisionObject* SolidEntity::GetCollisionObject() const
+{
+    if(multibodyCollider_ != nullptr)
+        return multibodyCollider_.get();
+    return rigidBody_.get();
 }
 
 void SolidEntity::AddToSimulation(SimulationManager* sm)

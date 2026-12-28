@@ -48,13 +48,13 @@ namespace sf
          */
         bool needsCollision(const btCollisionObject* body0, const btCollisionObject* body1);
         
-        //! A method calling the collision computation algorithm.
+        //! A method calling the collision computation algorithm. Contacts of a carried body act on the body that carries it, except for those with other links of the same robot.
         /*!
          \param collisionPair a reference to a collision pair info structure
          \param dispatcher a reference to the collision dispatcher
          \param dispatchInfo a reference to the collision dispatcher info structure
          */
-        static void MyNearCallback(btBroadphasePair& collisionPair, btCollisionDispatcher& dispatcher, const btDispatcherInfo& dispatchInfo);
+        static void NearCallback(btBroadphasePair& collisionPair, btCollisionDispatcher& dispatcher, const btDispatcherInfo& dispatchInfo);
         
     private:
         bool inclusive_;

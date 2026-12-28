@@ -26,6 +26,7 @@
 #include "core/FilteredCollisionDispatcher.h"
 
 #include "BulletDynamics/Dynamics/btRigidBody.h"
+#include "BulletDynamics/Featherstone/btMultiBodyLinkCollider.h"
 #include "core/SimulationApp.h"
 #include "core/SimulationManager.h"
 #include "entities/SolidEntity.h"
@@ -34,10 +35,26 @@
 namespace sf
 {
 
+static const btCollisionObject* GetContactObject(const btCollisionObject* object)
+{
+    const Entity* entity = static_cast<const Entity*>(object->getUserPointer());
+    if(entity->GetType() != EntityType::SOLID)
+        return object;
+    const SolidEntity* carrier = static_cast<const SolidEntity*>(entity)->GetCarrier();
+    return carrier != nullptr ? carrier->GetCollisionObject() : object;
+}
+
+static bool BelongToOneRobot(const btCollisionObject* object0, const btCollisionObject* object1)
+{
+    const btMultiBodyLinkCollider* link0 = btMultiBodyLinkCollider::upcast(object0);
+    const btMultiBodyLinkCollider* link1 = btMultiBodyLinkCollider::upcast(object1);
+    return object0 == object1 || (link0 != nullptr && link1 != nullptr && link0->m_multiBody == link1->m_multiBody);
+}
+
 FilteredCollisionDispatcher::FilteredCollisionDispatcher(btCollisionConfiguration* collisionConfiguration, bool inclusiveMode) : btCollisionDispatcher(collisionConfiguration)
 {
     inclusive_ = inclusiveMode;
-    // setNearCallback(myNearCallback);
+    setNearCallback(NearCallback);
 }
 
 bool FilteredCollisionDispatcher::needsCollision(const btCollisionObject* body0, const btCollisionObject* body1)
@@ -62,15 +79,22 @@ bool FilteredCollisionDispatcher::needsCollision(const btCollisionObject* body0,
     return needs;
 }
 
-void FilteredCollisionDispatcher::MyNearCallback(btBroadphasePair& collisionPair, btCollisionDispatcher& dispatcher, const btDispatcherInfo& dispatchInfo)
+void FilteredCollisionDispatcher::NearCallback(btBroadphasePair& collisionPair, btCollisionDispatcher& dispatcher, const btDispatcherInfo& dispatchInfo)
 {
     btCollisionObject* colObj0 = (btCollisionObject*)collisionPair.m_pProxy0->m_clientObject;
     btCollisionObject* colObj1 = (btCollisionObject*)collisionPair.m_pProxy1->m_clientObject;
     
     if(dispatcher.needsCollision(colObj0,colObj1))
     {
-        btCollisionObjectWrapper obj0Wrap(0, colObj0->getCollisionShape(), colObj0, colObj0->getWorldTransform(), -1, -1);
-        btCollisionObjectWrapper obj1Wrap(0, colObj1->getCollisionShape(), colObj1, colObj1->getWorldTransform(), -1, -1);
+        const btCollisionObject* contactObj0 = GetContactObject(colObj0);
+        const btCollisionObject* contactObj1 = GetContactObject(colObj1);
+        if(BelongToOneRobot(contactObj0, contactObj1)) //Such as a jaw and what it holds
+        {
+            contactObj0 = colObj0;
+            contactObj1 = colObj1;
+        }
+        btCollisionObjectWrapper obj0Wrap(0, colObj0->getCollisionShape(), contactObj0, colObj0->getWorldTransform(), -1, -1);
+        btCollisionObjectWrapper obj1Wrap(0, colObj1->getCollisionShape(), contactObj1, colObj1->getWorldTransform(), -1, -1);
      
         //Dispatcher will keep algorithms persistent in the collision pair
         if(!collisionPair.m_algorithm)

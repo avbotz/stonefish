@@ -22,6 +22,7 @@
 //Cook-Torrance model
 uniform float metallic;
 uniform float roughness;
+uniform float reflectance = 0.04; //Of a dielectric seen straight on, whose index of refraction is 1.5, in air
 const float PI = 3.14159265359;
 
 //Schlick's approximation to Fresnel function (assuming wavelength dependent IOR)
@@ -69,7 +70,7 @@ float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
 vec3 ShadingModel(vec3 N, vec3 V, vec3 L, vec3 Lcolor, vec3 albedo)
 {
     vec3 H = normalize(V+L); //Half-way vector (bisection vector)
-	vec3 F0 = vec3(0.04); 
+	vec3 F0 = vec3(reflectance);
     F0 = mix(F0, albedo, metallic);
 	
 	float NDF = DistributionGGX(N, H, roughness);        
@@ -93,7 +94,7 @@ vec3 ShadingModel(vec3 N, vec3 V, vec3 L, vec3 Lcolor, vec3 albedo)
 //GGX BRDF (split-sum approximation, B. Karis, "Physically Based Shading on Mobile", 2014).
 vec3 AmbientShadingModel(vec3 N, vec3 V, vec3 E, vec3 albedo)
 {
-    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    vec3 F0 = mix(vec3(reflectance), albedo, metallic);
     float NdotV = max(dot(N, V), 0.0);
     const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
     const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);

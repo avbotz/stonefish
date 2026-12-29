@@ -483,7 +483,13 @@ OpenGLContent::OpenGLContent()
     glDeleteShader(oceanFlatFragment);
     glDeleteShader(materialTFragment);
     glDeleteShader(materialTUvFragment);
+        shader->AddUniform("reflectance", ParameterType::FLOAT);
 
+        if(key.find("underwater") != std::string::npos)
+        {
+            shader->Use();
+            shader->SetUniform("reflectance", 0.0036f); //((1.5 - 1.33)/(1.5 + 1.33))^2
+        }
     //Light source rendering shaders
     std::vector<GLuint> commonLightShaders;
     commonLightShaders.push_back(OpenGLAtmosphere::GetAtmosphereApi());

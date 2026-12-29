@@ -530,7 +530,7 @@ void findBlocker(
 	
     for (int i = 0; i < 16; ++i)
     {
-		vec2 offset = Poisson16[i] * _searchRegionRadiusUV;
+		vec2 offset = i == 0 ? vec2(0.0) : Poisson16[i] * _searchRegionRadiusUV; //The point itself first, or narrow shadows slip through
         float shadowMapDepth = borderDepthTexture(layer, tex, uv + offset);
         float z = biasedZ(z0, dz_duv, offset);
         

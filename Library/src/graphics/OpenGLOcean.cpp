@@ -179,6 +179,8 @@ OpenGLOcean::OpenGLOcean(GLfloat size)
     GLint compiled;
 	GLuint oceanOpticsFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "oceanOptics.frag", "", &compiled);
     precompiled.push_back(oceanOpticsFragment);
+    std::vector<GLuint> shafts = LoadSunShafts();
+    precompiled.insert(precompiled.end(), shafts.begin(), shafts.end());
     sources.clear();
     sources.push_back(GLSLSource(GL_VERTEX_SHADER, "oceanSurface.vert"));
     sources.push_back(GLSLSource(GL_FRAGMENT_SHADER, "oceanBackground.frag"));
@@ -196,13 +198,18 @@ OpenGLOcean::OpenGLOcean(GLfloat size)
     oceanShaders_["background"]->BindUniformBlock("SunSky", UBO_SUNSKY);
     oceanShaders_["background"]->BindUniformBlock("Lights", UBO_LIGHTS);
 
+    bool tracedShafts = oceanShaders_["background"]->AddUniform("texCaustics", ParameterType::INT);
     oceanShaders_["background"]->Use();
+    if(tracedShafts)
+        oceanShaders_["background"]->SetUniform("texCaustics", TEX_OCEAN_CAUSTICS);
     oceanShaders_["background"]->SetUniform("transmittance_texture", TEX_ATM_TRANSMITTANCE);
     oceanShaders_["background"]->SetUniform("scattering_texture", TEX_ATM_SCATTERING);
     oceanShaders_["background"]->SetUniform("irradiance_texture", TEX_ATM_IRRADIANCE);    
     OpenGLState::UseProgram(0);
     
 	glDeleteShader(oceanOpticsFragment);
+    for(GLuint shader : shafts)
+        glDeleteShader(shader);
 
     //Vector field
     sources.clear();
@@ -667,6 +674,15 @@ void OpenGLOcean::InitializeSimulation()
     OpenGLState::UnbindTexture(TEX_POSTPROCESS2);
     OpenGLState::UnbindTexture(TEX_POSTPROCESS1);
     OpenGLState::BindFramebuffer(0);    
+}
+
+std::vector<GLuint> OpenGLOcean::LoadSunShafts()
+{
+    GLint compiled;
+    auto load = [&](const char* name) { return GLSLShader::LoadShader(GL_FRAGMENT_SHADER, name, "", &compiled); };
+    if(static_cast<GraphicalSimulationApp*>(SimulationApp::GetApp())->GetGlPipeline()->GetRenderSettings().raySamples > 0)
+        return {load("rayTracing.frag"), load("sunShaftsTraced.frag")};
+    return {load("sunShafts.frag")};
 }
 
 bool OpenGLOcean::SimulatesWaves()

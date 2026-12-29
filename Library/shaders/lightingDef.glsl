@@ -39,4 +39,6 @@ layout (std140) uniform SunSky
     float atmLengthUnitInMeters;
     float skyEmissivity;
     float airTemperature;
+    vec3 surfaceSunIlluminance; //Of a horizontal plane just above the water surface
+    vec3 surfaceSkyIlluminance;
 };

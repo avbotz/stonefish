@@ -42,16 +42,16 @@ const vec3 waterSurfaceN = vec3(0.0, 0.0, -1.0);
 vec3 GetSolarLuminance();
 vec3 GetSkyLuminance(vec3 camera, vec3 view_ray, float shadow_length, vec3 sun_direction, out vec3 transmittance);
 vec3 GetSkyLuminanceToPoint(vec3 camera, vec3 point, float shadow_length, vec3 sun_direction, out vec3 transmittance);
-vec3 GetSunAndSkyIlluminance(vec3 p, vec3 normal, vec3 sun_direction, out vec3 sky_irradiance);
 vec4 PointLightContribution(int id, vec3 P, vec3 N, vec3 toEye, vec3 albedo);
 vec4 SpotLightContribution(int id, vec3 P, vec3 N, vec3 toEye, vec3 albedo);
 vec3 SunContribution(vec3 P, vec3 N, vec3 toEye, vec3 albedo, vec3 illuminance);
 vec3 SunContributionDir(vec3 P, vec3 N, vec3 toEye, vec3 albedo, vec3 illuminance, vec3 L);
-vec3 AmbientShadingModel(vec3 N, vec3 V, vec3 E, vec3 albedo);
 vec3 SunIlluminanceInWater(vec3 Eh, vec3 sunDir, vec3 S);
 vec3 SkyIlluminanceInWater(vec3 Eh, vec3 N);
-vec3 DiffuseIlluminanceInWater(vec3 Esun, vec3 Esky, vec3 sunDir, vec3 S, vec3 N, float z);
-vec3 InScatteringDiffuse(vec3 Esun, vec3 Esky, vec3 sunDir, vec3 S, vec3 V, float z, float d);
+vec3 AmbientLight(vec3 P, vec3 N, vec3 V, vec3 albedo, float z, vec3 S, vec3 Edown0, vec3 Eup);
+float SunShafts(vec3 X, vec3 V, vec3 S, float d);
+void DiffuseLightInWater(vec3 Esun, vec3 Esky, vec3 sunDir, vec3 S, out vec3 Edown0, out vec3 Eup);
+vec3 InScatteringDiffuse(vec3 Edown0, vec3 Eup, vec3 V, float z, float d);
 float Caustics(vec3 P, vec3 S, float z);
 vec3 RefractToWater(vec3 I, vec3 N);
 vec3 RefractToAir(vec3 I, vec3 N);
@@ -94,13 +94,13 @@ void main()
 
 	//1. Direct lighting + out-scattering
 	//Sun and sky illuminance of a horizontal plane just above the water surface
-	vec3 center = vec3(0.0, 0.0, planetRadiusInUnits);
-	vec3 posSky = vec3(P.xy/atmLengthUnitInMeters,-0.5/atmLengthUnitInMeters);
-	vec3 skyIlluminance;
-	vec3 sunIlluminance = GetSunAndSkyIlluminance(posSky - center, waterSurfaceN, sunDirection, skyIlluminance);
+	vec3 sunIlluminance = surfaceSunIlluminance;
+	vec3 skyIlluminance = surfaceSkyIlluminance;
+	vec3 Edown0, Eup;
+	DiffuseLightInWater(sunIlluminance, skyIlluminance, sunDirection, S, Edown0, Eup);
 
 	//Ambient (diffuse light in water: the sky's and the light reflected by the bottom)
-	fragColor.rgb = AmbientShadingModel(N, V, DiffuseIlluminanceInWater(sunIlluminance, skyIlluminance, sunDirection, S, N, depth), diffuse) * BeerLambert(dw);
+	fragColor.rgb = AmbientLight(P, N, V, diffuse, depth, S, Edown0, Eup) * BeerLambert(dw);
 	
 	//Sun (refracted at the surface)
 	if(S.z > 0.0)
@@ -130,9 +130,9 @@ void main()
     if(S.z > 0.0 && sunDirection.z < 0.0)
     {
 	    vec3 L = sunIlluminance/whitePoint;
-	    inScattering += InScatteringSun(L, S, -V, max(eyePos.z, 0.0), dw);
+	    inScattering += InScatteringSun(L, S, -V, max(eyePos.z, 0.0), dw) * SunShafts(eyePos, -V, S, dw);
     }
-    inScattering += InScatteringDiffuse(sunIlluminance, skyIlluminance, sunDirection, S, -V, max(eyePos.z, 0.0), dw)/whitePoint;
+    inScattering += InScatteringDiffuse(Edown0, Eup, -V, max(eyePos.z, 0.0), dw)/whitePoint;
 
 	//3. In-scattering from point lights
 	for(int i=0; i<numPointLights; ++i)

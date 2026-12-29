@@ -48,6 +48,8 @@ OpenGLFlatOcean::OpenGLFlatOcean(GLfloat size) : OpenGLOcean(200000.f)
     precompiled.push_back(OpenGLAtmosphere::GetAtmosphereApi());
     precompiled.push_back(GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "cookTorrance.frag", "", &compiled));
     precompiled.push_back(pcssFragment);
+    GLuint sunFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "sunShadowMap.frag", "", &compiled);
+    precompiled.push_back(sunFragment);
 
     //Surface rendering
     std::vector<GLSLSource> sources;
@@ -120,6 +122,9 @@ OpenGLFlatOcean::OpenGLFlatOcean(GLfloat size) : OpenGLOcean(200000.f)
     //Backsurface rendering
 	GLuint oceanOpticsFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "oceanOptics.frag", "", &compiled);
     precompiled.pop_back();
+    precompiled.pop_back();
+    std::vector<GLuint> shafts = LoadSunShafts();
+    precompiled.insert(precompiled.end(), shafts.begin(), shafts.end());
     precompiled.push_back(oceanOpticsFragment);
 
     sources.pop_back();
@@ -146,9 +151,14 @@ OpenGLFlatOcean::OpenGLFlatOcean(GLfloat size) : OpenGLOcean(200000.f)
     oceanShaders_["backsurface"]->AddUniform("irradiance_texture", ParameterType::INT);
     oceanShaders_["backsurface"]->BindUniformBlock("SunSky", UBO_SUNSKY);
     oceanShaders_["backsurface"]->BindUniformBlock("Lights", UBO_LIGHTS);
+    for(GLuint shader : shafts)
+        glDeleteShader(shader);
     glDeleteShader(oceanOpticsFragment);
 
+    bool tracedShafts = oceanShaders_["backsurface"]->AddUniform("texCaustics", ParameterType::INT);
     oceanShaders_["backsurface"]->Use();
+    if(tracedShafts)
+        oceanShaders_["backsurface"]->SetUniform("texCaustics", TEX_OCEAN_CAUSTICS);
     oceanShaders_["backsurface"]->SetUniform("texRipples", TEX_OCEAN_RIPPLES);
     oceanShaders_["backsurface"]->SetUniform("flatOcean", 1.f);
     oceanShaders_["backsurface"]->SetUniform("transmittance_texture", TEX_ATM_TRANSMITTANCE);

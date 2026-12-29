@@ -90,6 +90,19 @@ namespace sf
          */
         virtual void DrawLDR(GLuint destinationFBO, bool updated);
         
+        //! A method shifting the image, to see between the pixels.
+        /*!
+         \param shift the shift [px]
+         */
+        void SetPixelShift(glm::vec2 shift);
+
+        //! A method adding the rendered image to those that are averaged.
+        /*!
+         \param index the index of the image
+         \param count the number of images; after the last one their mean is the rendered image
+         */
+        void Accumulate(unsigned int index, unsigned int count);
+
         //! A method drawing the ambient occlusion effect.
         /*!
          \param intensity a factor defining how much of AO should be applied
@@ -322,6 +335,9 @@ namespace sf
         GLfloat near_;
         GLfloat far_;
         glm::mat4 projection_;
+        glm::vec2 pixelShift_; //[px]
+        GLuint meanTex_; //Of the accumulated images
+        GLuint meanFBO_;
         
         //Shaders
         static std::unordered_map<std::string, std::unique_ptr<GLSLShader>> shaders;

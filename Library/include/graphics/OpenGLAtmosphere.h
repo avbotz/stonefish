@@ -43,6 +43,11 @@ namespace sf
         GLfloat atmLengthUnitInMeters;
         GLfloat skyEmissivity;
         GLfloat airTemperature;
+        glm::vec2 padding0;
+        glm::vec3 surfaceSunIlluminance; //Of a horizontal plane just above the water surface
+        GLfloat padding1;
+        glm::vec3 surfaceSkyIlluminance;
+        GLfloat padding2;
 	};
     #pragma pack(0)
 
@@ -170,6 +175,8 @@ namespace sf
     private:
         //Data
         void UpdateSkyEmissivity();
+        void UploadSunSky();
+        void ComputeSurfaceIlluminance(); //Read back from the GPU, as rarely as the sun moves
         unsigned int nPrecomputedWavelengths_;
         unsigned int nScatteringOrders_;
         GLuint sunSkyUBO_;
@@ -201,6 +208,7 @@ namespace sf
         GLfloat airHumidity_;
 
         std::array<std::unique_ptr<GLSLShader>, 2> skySunShaders_;
+        std::unique_ptr<GLSLShader> illuminanceShader_;
         GLuint textures_[AtmosphereTextures::TEXTURE_COUNT];
         static GLuint atmosphereAPI;
     };

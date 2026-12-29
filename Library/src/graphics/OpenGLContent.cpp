@@ -52,7 +52,7 @@
 namespace sf
 {
 
-OpenGLContent::OpenGLContent()
+OpenGLContent::OpenGLContent(bool rayTraced)
 {
     //Initialize members
     baseVertexArray_ = 0;
@@ -249,6 +249,13 @@ OpenGLContent::OpenGLContent()
     std::vector<GLuint> commonMaterialShaders;
     commonMaterialShaders.push_back(OpenGLAtmosphere::GetAtmosphereApi());
 	commonMaterialShaders.push_back(pcssFragment);
+    GLuint sunFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, rayTraced ? "rayTracing.frag" : "sunShadowMap.frag", "", &compiled);
+    commonMaterialShaders.push_back(sunFragment);
+    std::string traced = rayTraced ? "Traced.frag" : ".frag";
+    GLuint ambientFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "ambientLight" + traced, "", &compiled);
+    GLuint shaftsFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "sunShafts" + traced, "", &compiled);
+    if(rayTraced)
+        rayTracer_ = std::make_unique<OpenGLRayTracer>();
 
     //Shaders common for all algorithms
     GLuint materialVertex = GLSLShader::LoadShader(GL_VERTEX_SHADER, "material.vert", "", &compiled);
@@ -286,6 +293,8 @@ OpenGLContent::OpenGLContent()
         
         precompiled.pop_back();
         precompiled.push_back(materialUFragment);
+        precompiled.push_back(ambientFragment);
+        precompiled.push_back(shaftsFragment);
         precompiled.push_back(oceanOpticsFragment);
         precompiled.push_back(oceanFlatFragment);
         ms.shaders["plain_underwater"] = std::make_unique<GLSLShader>(precompiled);
@@ -327,6 +336,8 @@ OpenGLContent::OpenGLContent()
         
         precompiled.pop_back();
         precompiled.push_back(materialUUvFragment);
+        precompiled.push_back(ambientFragment);
+        precompiled.push_back(shaftsFragment);
         precompiled.push_back(oceanOpticsFragment);
         precompiled.push_back(oceanFlatFragment);
         ms.shaders["textured_underwater"] = std::make_unique<GLSLShader>(precompiled);
@@ -367,6 +378,8 @@ OpenGLContent::OpenGLContent()
 
         precompiled.pop_back();
         precompiled.push_back(materialUUvFragment);
+        precompiled.push_back(ambientFragment);
+        precompiled.push_back(shaftsFragment);
         precompiled.push_back(oceanOpticsFragment);
         precompiled.push_back(oceanFlatFragment);
         ms.shaders["cable_textured_underwater"] = std::make_unique<GLSLShader>(precompiled);
@@ -470,7 +483,13 @@ OpenGLContent::OpenGLContent()
     {
         shader->AddUniform("roughness", ParameterType::FLOAT);
         shader->AddUniform("metallic", ParameterType::FLOAT);
+        shader->AddUniform("reflectance", ParameterType::FLOAT);
         shader->AddUniform("reflectivity", ParameterType::FLOAT);
+        if(key.find("underwater") != std::string::npos)
+        {
+            shader->Use();
+            shader->SetUniform("reflectance", 0.0036f); //((1.5 - 1.33)/(1.5 + 1.33))^2
+        }
     }
 
     glDeleteShader(materialVertex);
@@ -483,17 +502,12 @@ OpenGLContent::OpenGLContent()
     glDeleteShader(oceanFlatFragment);
     glDeleteShader(materialTFragment);
     glDeleteShader(materialTUvFragment);
-        shader->AddUniform("reflectance", ParameterType::FLOAT);
 
-        if(key.find("underwater") != std::string::npos)
-        {
-            shader->Use();
-            shader->SetUniform("reflectance", 0.0036f); //((1.5 - 1.33)/(1.5 + 1.33))^2
-        }
     //Light source rendering shaders
     std::vector<GLuint> commonLightShaders;
     commonLightShaders.push_back(OpenGLAtmosphere::GetAtmosphereApi());
     commonLightShaders.push_back(pcssFragment);
+    commonLightShaders.push_back(sunFragment);
     
     //Above surface
     GLuint lightSourceFragment = GLSLShader::LoadShader(GL_FRAGMENT_SHADER, "lightSource.frag", "", &compiled);
@@ -553,6 +567,9 @@ OpenGLContent::OpenGLContent()
     }
 
     glDeleteShader(pcssFragment);
+    glDeleteShader(sunFragment);
+    glDeleteShader(ambientFragment);
+    glDeleteShader(shaftsFragment);
     glDeleteShader(oceanOpticsFragment);
     glDeleteShader(lightSourceFragment);
 }
@@ -1362,6 +1379,8 @@ unsigned int OpenGLContent::BuildObject(Mesh* mesh)
     OpenGLState::BindVertexArray(0);
     
     objects_.push_back(obj);
+    if(rayTracer_)
+        rayTracer_->AddObject(mesh);
     return (unsigned int)objects_.size()-1;
 }
 

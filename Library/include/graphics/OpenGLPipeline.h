@@ -146,6 +146,7 @@ namespace sf
         SDL_cond* GetFrameRenderedCondition();
         
     private:
+        void DrawScene(OpenGLCamera* camera, bool underwater);
         void PerformDrawingQueueCopy(SimulationManager* sim, std::vector<unsigned int>& dueViews);
         void DrawRenderable(const Renderable& r);
         void DrawHelpers();

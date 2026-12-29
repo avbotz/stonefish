@@ -445,6 +445,7 @@ uniform sampler2DArrayShadow sunShadowMap;
 
 vec3 ShadingModel(vec3 N, vec3 V, vec3 L, vec3 Lcolor, vec3 albedo);
 vec3 SunContributionDir(vec3 P, vec3 N, vec3 toEye, vec3 albedo, vec3 illuminance, vec3 L);
+float SunVisibility(vec3 P, vec3 N, vec3 L);
 
 // Derivatives of light-space depth with respect to texture2D coordinates
 vec2 depthGradient(vec2 uv, float z)
@@ -697,7 +698,7 @@ vec3 SunContributionDir(vec3 P, vec3 N, vec3 toEye, vec3 albedo, vec3 illuminanc
 	
 	if(NdotL > 0.0)
 	{	
-		return ShadingModel(N, toEye, L, illuminance * SunShadow(P), albedo);
+		return ShadingModel(N, toEye, L, illuminance * SunVisibility(P, N, L), albedo);
 	}
 	else
 		return vec3(0.0);

@@ -181,6 +181,8 @@ void OpenGLOceanParticles::Init()
     sources.push_back(GLSLSource(GL_FRAGMENT_SHADER, "oceanSurfaceFlat.glsl"));
     sources.push_back(GLSLSource(GL_FRAGMENT_SHADER, "oceanParticle.frag"));
     sources.push_back(GLSLSource(GL_FRAGMENT_SHADER, "materialUUv.frag"));
+    sources.push_back(GLSLSource(GL_FRAGMENT_SHADER, "ambientLight.frag"));
+    sources.push_back(GLSLSource(GL_FRAGMENT_SHADER, "sunShafts.frag"));
     
     renderShader = std::make_unique<GLSLShader>(sources, precompiled);
     renderShader->AddUniform("MV", ParameterType::MAT4);

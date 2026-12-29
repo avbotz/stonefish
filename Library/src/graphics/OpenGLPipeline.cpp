@@ -73,7 +73,7 @@ OpenGLPipeline::OpenGLPipeline(RenderSettings s, HelperSettings h) : rSettings_(
     OpenGLEventBasedCamera::Init();
     OpenGLSonar::Init();
     OpenGLOceanParticles::Init();
-    content_ = std::make_unique<OpenGLContent>();
+    content_ = std::make_unique<OpenGLContent>(rSettings_.raySamples > 0);
     
     //Create display framebuffer
     glGenFramebuffers(1, &screenFBO_);
@@ -489,6 +489,172 @@ void OpenGLPipeline::DrawHelpers()
     }
 }
 
+void OpenGLPipeline::DrawScene(OpenGLCamera* camera, bool underwater)
+{
+    Ocean* ocean = SimulationApp::GetApp()->GetSimulationManager()->GetOcean();
+    Atmosphere* atm = SimulationApp::GetApp()->GetSimulationManager()->GetAtmosphere();
+    bool renderOcean = ocean != nullptr && rSettings_.ocean > RenderQuality::DISABLED && ocean->IsRenderable();
+
+    //Clear main framebuffer and setup camera
+    OpenGLState::BindFramebuffer(camera->GetRenderFbo());
+    camera->SetRenderBuffers(0, true, false);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+
+    camera->SetViewport();
+    content_->SetCurrentView(camera);
+
+    //Draw scene
+    if(!renderOcean)
+    {
+        //Render all objects
+        content_->SetDrawingMode(DrawingMode::FULL);
+        DrawObjects();
+        DrawLights();
+
+        //Ambient occlusion
+        if(rSettings_.ao > RenderQuality::DISABLED)
+            camera->DrawAO(1.0f);
+
+        //Render sky (at the end to take profit of early bailing)
+        atm->GetOpenGlAtmosphere()->DrawSkyAndSun(camera);
+
+        //Transparent objects are blended with the scene
+        camera->SetRenderBuffers(0, false, false); //Color only
+        DrawTransparentObjects();
+    }
+    else
+    {
+        OpenGLOcean* glOcean = ocean->GetOpenGlOcean();
+
+        //Update ocean for this camera
+        if(ocean->HasWaves())
+            glOcean->UpdateSurface(camera);
+
+        //Two separate rendering paths: above water and under water, 
+        //possible because camera near plane is (virtually) removed with logarithmic depth buffer.
+        if(underwater)
+        {  
+            content_->SetDrawingMode(DrawingMode::UNDERWATER);
+            DrawObjects();
+            if(!ocean->HasWaves() && camera->CanSeeWaterSurface()) //Mirror image of the scene on the flat water surface (total internal reflection)
+            {
+                //Distorted by the ripples, it does without the sun's shadows, which cost most of its rendering
+                atm->GetOpenGlAtmosphere()->SetupMaterialShaders(false);
+                camera->RenderWaterReflection(this);
+                atm->GetOpenGlAtmosphere()->SetupMaterialShaders();
+            }
+            glOcean->DrawBackground(camera);
+            glOcean->DrawBacksurface(camera);
+            //camera->GenerateBloom();
+            DrawLights();
+
+            //Without waves the mirror image reflects the scene in the surface, so only reflective looks need SSR
+            if(rSettings_.ssr > RenderQuality::DISABLED && (ocean->HasWaves() || content_->HasReflectiveLooks()))
+            {
+                //Linear depth front faces
+                camera->GenerateLinearDepth(true);
+
+                //Linear depth back faces
+                OpenGLState::BindFramebuffer(camera->GetPostprocessFbo());
+                glClear(GL_DEPTH_BUFFER_BIT);
+                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+                glCullFace(GL_FRONT);
+                content_->SetDrawingMode(DrawingMode::FLAT);
+                DrawObjects();
+                glCullFace(GL_BACK);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                camera->GenerateLinearDepth(false);
+
+                //Draw screen-space reflections (including total internal reflection at the water surface)
+                camera->DrawSSR(true);
+            }
+
+            //Draw bloom effect simulating scattering
+            //camera->DrawBloom((GLfloat)ocean->getWaterType());
+
+            //Transparent objects are blended with the scene and the water behind them
+            camera->SetRenderBuffers(0, false, false); //Color only
+            content_->SetDrawingMode(DrawingMode::UNDERWATER);
+            DrawTransparentObjects();
+
+            //Suspended particles only below surface
+            glDepthMask(GL_FALSE);
+            glOcean->DrawParticles(camera);
+            glDepthMask(GL_TRUE);
+
+        }
+        else //Above water
+        {
+            content_->SetDrawingMode(DrawingMode::UNDERWATER);
+            DrawObjects();
+            DrawLights();
+            glOcean->DrawBackground(camera);
+
+            //Parts of the transparent objects under the water surface are blended with what is seen through it
+            camera->SetRenderBuffers(0, false, false); //Color only
+            glEnable(GL_CLIP_DISTANCE0);
+            content_->SetClipPlane(glm::vec4(0.f, 0.f, 1.f, 0.f));
+            DrawTransparentObjects();
+            content_->SetClipPlane(glm::vec4(0.f));
+            glDisable(GL_CLIP_DISTANCE0);
+
+            //Draw surface to back buffer
+            camera->SetRenderBuffers(1, false, true); //Clearing color buffer
+            camera->SetRenderBuffers(1, true, false); //Color + Normal
+            glOcean->DrawSurface(camera);
+            camera->SetRenderBuffers(0, false, false); //Color only
+
+            //Blend surface on top of scene
+            OpenGLState::DisableDepthTest();
+            OpenGLState::EnableBlend();
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            content_->DrawTexturedSAQ(camera->GetColorTexture(1));
+            OpenGLState::DisableBlend();
+            OpenGLState::EnableDepthTest();
+
+            //Draw all objects as above surface 
+            //(depth testing will secure drawing only what is above water)
+            camera->SetRenderBuffers(0, true, false); //Color + Normal
+            content_->SetDrawingMode(DrawingMode::FULL);
+            DrawObjects();
+            DrawLights();
+
+            //Render sky (left for the end to only fill empty spaces)
+            atm->GetOpenGlAtmosphere()->DrawSkyAndSun(camera);    
+
+            //Postprocess (the window does without the reflections in the surface, a third of its rendering)
+            if(rSettings_.ssr > RenderQuality::DISABLED && camera->GetType() != ViewType::TRACKBALL)
+            {
+                //Linear depth front faces
+                camera->GenerateLinearDepth(true);
+
+                //Linear depth back faces
+                OpenGLState::BindFramebuffer(camera->GetPostprocessFbo());
+                glClear(GL_DEPTH_BUFFER_BIT);
+                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+                glCullFace(GL_FRONT);
+                content_->SetDrawingMode(DrawingMode::FLAT);
+                DrawObjects();
+                glCullFace(GL_BACK);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                camera->GenerateLinearDepth(false);
+
+                //Draw screen-space reflections
+                camera->DrawSSR();
+            }
+
+            //Parts of the transparent objects above the water surface are blended with the scene
+            camera->SetRenderBuffers(0, false, false); //Color only
+            content_->SetDrawingMode(DrawingMode::FULL);
+            glEnable(GL_CLIP_DISTANCE0);
+            content_->SetClipPlane(glm::vec4(0.f, 0.f, -1.f, 0.f));
+            DrawTransparentObjects();
+            content_->SetClipPlane(glm::vec4(0.f));
+            glDisable(GL_CLIP_DISTANCE0);
+        }
+    }
+}
+
 bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
 {	
     //Update time step for animation purposes
@@ -669,6 +835,9 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
         causticsDt_ = Scalar(0);
     }
 
+    if(content_->GetRayTracer() != nullptr && updateCount > 0)
+        content_->GetRayTracer()->Update(drawingQueueCopy_, content_.get());
+
     OpenGLState::EnableDepthTest();
     OpenGLState::EnableCullFace();
     
@@ -836,163 +1005,20 @@ bool OpenGLPipeline::Render(SimulationManager* sim, bool onlyIfUpdated)
                 }
                 atm->GetOpenGlAtmosphere()->SetupMaterialShaders();
             
-                //Clear main framebuffer and setup camera
-                OpenGLState::BindFramebuffer(camera->GetRenderFbo());
-                camera->SetRenderBuffers(0, true, false);
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-                
-                camera->SetViewport();
-                content_->SetCurrentView(camera);
-                
-                //Draw scene
-                if(renderMode == 0) //NO OCEAN
+                if(rSettings_.raySamples == 0)
+                    DrawScene(camera, underwater);
+                else
                 {
-                    //Render all objects
-                    content_->SetDrawingMode(DrawingMode::FULL);
-                    DrawObjects();
-                    DrawLights();
-
-                    //Ambient occlusion
-                    if(rSettings_.ao > RenderQuality::DISABLED)
-                        camera->DrawAO(1.0f);
-                    
-                    //Render sky (at the end to take profit of early bailing)
-                    atm->GetOpenGlAtmosphere()->DrawSkyAndSun(camera);
-
-                    //Transparent objects are blended with the scene
-                    camera->SetRenderBuffers(0, false, false); //Color only
-                    DrawTransparentObjects();
-                }
-                else if(renderMode == 1) //OCEAN
-                {
-                    OpenGLOcean* glOcean = ocean->GetOpenGlOcean();
-                    
-                    //Update ocean for this camera
-                    if(ocean->HasWaves())
-                        glOcean->UpdateSurface(camera);
-
-                    //Two separate rendering paths: above water and under water, 
-                    //possible because camera near plane is (virtually) removed with logarithmic depth buffer.
-                    if(underwater)
-                    {  
-                        content_->SetDrawingMode(DrawingMode::UNDERWATER);
-                        DrawObjects();
-                        if(!ocean->HasWaves() && camera->CanSeeWaterSurface()) //Mirror image of the scene on the flat water surface (total internal reflection)
-                        {
-                            //Distorted by the ripples, it does without the sun's shadows, which cost most of its rendering
-                            atm->GetOpenGlAtmosphere()->SetupMaterialShaders(false);
-                            camera->RenderWaterReflection(this);
-                            atm->GetOpenGlAtmosphere()->SetupMaterialShaders();
-                        }
-                        glOcean->DrawBackground(camera);
-                        glOcean->DrawBacksurface(camera);
-                        //camera->GenerateBloom();
-                        DrawLights();
-                        
-                        //Without waves the mirror image reflects the scene in the surface, so only reflective looks need SSR
-                        if(rSettings_.ssr > RenderQuality::DISABLED && (ocean->HasWaves() || content_->HasReflectiveLooks()))
-                        {
-                            //Linear depth front faces
-                            camera->GenerateLinearDepth(true);
-                            
-                            //Linear depth back faces
-                            OpenGLState::BindFramebuffer(camera->GetPostprocessFbo());
-                            glClear(GL_DEPTH_BUFFER_BIT);
-                            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                            glCullFace(GL_FRONT);
-                            content_->SetDrawingMode(DrawingMode::FLAT);
-                            DrawObjects();
-                            glCullFace(GL_BACK);
-                            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                            camera->GenerateLinearDepth(false);
-                            
-                            //Draw screen-space reflections (including total internal reflection at the water surface)
-                            camera->DrawSSR(true);
-                        }
-
-                        //Draw bloom effect simulating scattering
-                        //camera->DrawBloom((GLfloat)ocean->getWaterType());
-
-                        //Transparent objects are blended with the scene and the water behind them
-                        camera->SetRenderBuffers(0, false, false); //Color only
-                        content_->SetDrawingMode(DrawingMode::UNDERWATER);
-                        DrawTransparentObjects();
-
-                        //Suspended particles only below surface
-                        glDepthMask(GL_FALSE);
-                        glOcean->DrawParticles(camera);
-                        glDepthMask(GL_TRUE);
-                        
-                    }
-                    else //Above water
+                    //Every image sees the scene from elsewhere in the pixel and traces other rays
+                    for(unsigned int sample=0; sample<rSettings_.raySamples; ++sample)
                     {
-                        content_->SetDrawingMode(DrawingMode::UNDERWATER);
-                        DrawObjects();
-                        DrawLights();
-                        glOcean->DrawBackground(camera);
-
-                        //Parts of the transparent objects under the water surface are blended with what is seen through it
-                        camera->SetRenderBuffers(0, false, false); //Color only
-                        glEnable(GL_CLIP_DISTANCE0);
-                        content_->SetClipPlane(glm::vec4(0.f, 0.f, 1.f, 0.f));
-                        DrawTransparentObjects();
-                        content_->SetClipPlane(glm::vec4(0.f));
-                        glDisable(GL_CLIP_DISTANCE0);
-
-                        //Draw surface to back buffer
-                        camera->SetRenderBuffers(1, false, true); //Clearing color buffer
-                        camera->SetRenderBuffers(1, true, false); //Color + Normal
-                        glOcean->DrawSurface(camera);
-                        camera->SetRenderBuffers(0, false, false); //Color only
-                        
-                        //Blend surface on top of scene
-                        OpenGLState::DisableDepthTest();
-                        OpenGLState::EnableBlend();
-                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                        content_->DrawTexturedSAQ(camera->GetColorTexture(1));
-                        OpenGLState::DisableBlend();
-                        OpenGLState::EnableDepthTest();
-                        
-                        //Draw all objects as above surface 
-                        //(depth testing will secure drawing only what is above water)
-                        camera->SetRenderBuffers(0, true, false); //Color + Normal
-                        content_->SetDrawingMode(DrawingMode::FULL);
-                        DrawObjects();
-                        DrawLights();
-                    
-                        //Render sky (left for the end to only fill empty spaces)
-                        atm->GetOpenGlAtmosphere()->DrawSkyAndSun(camera);    
-
-                        //Postprocess (the window does without the reflections in the surface, a third of its rendering)
-                        if(rSettings_.ssr > RenderQuality::DISABLED && camera->GetType() != ViewType::TRACKBALL)
-                        {
-                            //Linear depth front faces
-                            camera->GenerateLinearDepth(true);
-                        
-                            //Linear depth back faces
-                            OpenGLState::BindFramebuffer(camera->GetPostprocessFbo());
-                            glClear(GL_DEPTH_BUFFER_BIT);
-                            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                            glCullFace(GL_FRONT);
-                            content_->SetDrawingMode(DrawingMode::FLAT);
-                            DrawObjects();
-                            glCullFace(GL_BACK);
-                            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                            camera->GenerateLinearDepth(false);
-                            
-                            //Draw screen-space reflections
-                            camera->DrawSSR();
-                        }
-
-                        //Parts of the transparent objects above the water surface are blended with the scene
-                        camera->SetRenderBuffers(0, false, false); //Color only
-                        content_->SetDrawingMode(DrawingMode::FULL);
-                        glEnable(GL_CLIP_DISTANCE0);
-                        content_->SetClipPlane(glm::vec4(0.f, 0.f, -1.f, 0.f));
-                        DrawTransparentObjects();
-                        content_->SetClipPlane(glm::vec4(0.f));
-                        glDisable(GL_CLIP_DISTANCE0);
+                        glm::vec2 at(sample * 0.7548776662466927, sample * 0.5698402909980532); //R2 sequence (M. Roberts)
+                        camera->SetPixelShift(glm::fract(at + 0.5f) - 0.5f);
+                        content_->GetRayTracer()->SetSample(sample);
+                        DrawScene(camera, underwater);
+                        camera->Accumulate(sample, rSettings_.raySamples);
                     }
+                    camera->SetPixelShift(glm::vec2(0.f));
                 }
 
                 //Special case for event-based cameras

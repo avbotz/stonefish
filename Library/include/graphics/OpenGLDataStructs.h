@@ -66,6 +66,7 @@
 #define TEX_MAT_TEMPERATURE     ((GLint)17)
 #define TEX_OCEAN_CAUSTICS      ((GLint)18)
 #define TEX_OCEAN_RIPPLES       ((GLint)19)
+#define TEX_RAY_PICTURES        ((GLint)20)
 //#define TEX_POINT_SHADOW        ((GLint)X) 
 //#define TEX_POINT_DEPTH         ((GLint)X)
 
@@ -74,6 +75,7 @@
 #define UBO_LIGHTS              ((GLuint)2)
 #define UBO_VIEW                ((GLuint)3)
 #define UBO_OCEAN_CURRENTS      ((GLuint)4)
+#define UBO_RAY_TRACING         ((GLuint)5)
 
 //Standard SSBO bindings
 #define SSBO_HISTOGRAM          ((GLuint)1)
@@ -86,6 +88,7 @@
 #define SSBO_PARTICLE_VEL       ((GLuint)8)
 #define SSBO_QTREE_INDIRECT     ((GLuint)9)
 #define SSBO_QTREE_SIZE         ((GLuint)10)
+#define SSBO_RAY_NODES          ((GLuint)11) //And the next three
 
 //Light params
 #define MAX_POINT_LIGHTS        ((GLint)32)
@@ -600,6 +603,7 @@ namespace sf
         RenderQuality ocean;
         RenderQuality aa;
         RenderQuality ssr;
+        unsigned int raySamples; //Images averaged into one, whose light is traced through the scene (0 = shadow maps instead)
         bool verticalSync;
         bool offscreen; //Render without a window (no display needed): only the vision sensors are rendered
         
@@ -614,6 +618,7 @@ namespace sf
             ocean = RenderQuality::MEDIUM;
             aa = RenderQuality::MEDIUM;
             ssr = RenderQuality::MEDIUM;
+            raySamples = 0;
             verticalSync = false;
             offscreen = false;
         }

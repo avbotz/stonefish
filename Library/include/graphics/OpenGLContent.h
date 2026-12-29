@@ -30,6 +30,7 @@
 #include "core/NameManager.h"
 #include "graphics/OpenGLPointLight.h"
 #include "graphics/OpenGLSpotLight.h"
+#include "graphics/OpenGLRayTracer.h"
 #include <unordered_map>
 
 namespace sf
@@ -95,7 +96,10 @@ namespace sf
     {
     public:
         //! A constructor.
-        OpenGLContent();
+        /*!
+         \param rayTraced a flag specifying if light is traced through the scene
+         */
+        OpenGLContent(bool rayTraced);
         
         //! A destructor.
         ~OpenGLContent();
@@ -385,6 +389,9 @@ namespace sf
          */
         const Object& GetObject(size_t id);
 
+        //! A method returning a pointer to the ray tracer, null if light is not traced.
+        OpenGLRayTracer* GetRayTracer() { return rayTracer_.get(); }
+
         //! A method returning a reference to the look structure.
         /*!
          \param id the id of the look
@@ -593,6 +600,7 @@ namespace sf
         static void AABS(Mesh* mesh, GLfloat& bsRadius, glm::vec3& bsCenterOffset);
         
     private:
+        std::unique_ptr<OpenGLRayTracer> rayTracer_;
         //Modes
         DrawingMode mode_;
         GLfloat maxAnisotropy_;

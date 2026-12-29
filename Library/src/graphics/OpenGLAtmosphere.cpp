@@ -141,6 +141,14 @@ OpenGLAtmosphere::OpenGLAtmosphere(std::string_view modelFilename, RenderQuality
     skySunShaders_[1]->AddUniform("skyEmissivity", ParameterType::FLOAT);
     skySunShaders_[1]->AddUniform("airTemperature", ParameterType::FLOAT);
 
+    sources.clear();
+    sources.push_back(GLSLSource(GL_VERTEX_SHADER, "saq.vert"));
+    sources.push_back(GLSLSource(GL_FRAGMENT_SHADER, "surfaceIlluminance.frag"));
+    illuminanceShader_ = std::make_unique<GLSLShader>(sources, compiledShaders);
+    illuminanceShader_->AddUniform("transmittance_texture", ParameterType::INT);
+    illuminanceShader_->AddUniform("irradiance_texture", ParameterType::INT);
+    illuminanceShader_->BindUniformBlock("SunSky", UBO_SUNSKY);
+
     //Initialize shadows
     sunShadowFrustum_.resize(sunShadowmapSplits_);
     sunShadowCPM_.resize(sunShadowmapSplits_);
@@ -622,11 +630,53 @@ void OpenGLAtmosphere::SetupMaterialShaders(bool sunShadows)
 
     sunSkyUBOData_.sunFrustumNear = glm::vec4(frustumNear[0], frustumNear[1], frustumNear[2], frustumNear[3]);
     sunSkyUBOData_.sunFrustumFar = glm::vec4(frustumFar[0], frustumFar[1], frustumFar[2], frustumFar[3]);
-    sunSkyUBOData_.sunDirection = GetSunDirection();
+    if(sunSkyUBOData_.sunDirection != GetSunDirection())
+    {
+        sunSkyUBOData_.sunDirection = GetSunDirection();
+        UploadSunSky();
+        ComputeSurfaceIlluminance();
+    }
+    UploadSunSky();
+}
 
+void OpenGLAtmosphere::UploadSunSky()
+{
     glBindBuffer(GL_UNIFORM_BUFFER, sunSkyUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(SunSkyUBO), &sunSkyUBOData_);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
+}
+
+void OpenGLAtmosphere::ComputeSurfaceIlluminance()
+{
+    GLuint textures[2];
+    std::vector<FBOTexture> attachments;
+    for(GLuint i=0; i<2; ++i)
+    {
+        textures[i] = OpenGLContent::GenerateTexture(GL_TEXTURE_2D, glm::uvec3(1, 1, 0), GL_RGBA32F, GL_RGBA, GL_FLOAT, 
+                                                     NULL, FilteringMode::NEAREST, false);
+        attachments.push_back(FBOTexture(GL_COLOR_ATTACHMENT0 + i, GL_TEXTURE_2D, textures[i]));
+    }
+    GLuint fbo = OpenGLContent::GenerateFramebuffer(attachments);
+    OpenGLState::BindFramebuffer(fbo);
+    OpenGLState::Viewport(0, 0, 1, 1);
+    GLenum buffers[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    glDrawBuffers(2, buffers);
+    illuminanceShader_->Use();
+    illuminanceShader_->SetUniform("transmittance_texture", TEX_ATM_TRANSMITTANCE);
+    illuminanceShader_->SetUniform("irradiance_texture", TEX_ATM_IRRADIANCE);
+    static_cast<GraphicalSimulationApp*>(SimulationApp::GetApp())->GetGlPipeline()->GetContent()->DrawSAQ();
+    OpenGLState::UseProgram(0);
+    glm::vec4 illuminance[2];
+    for(GLuint i=0; i<2; ++i)
+    {
+        glReadBuffer(GL_COLOR_ATTACHMENT0 + i);
+        glReadPixels(0, 0, 1, 1, GL_RGBA, GL_FLOAT, &illuminance[i]);
+    }
+    sunSkyUBOData_.surfaceSunIlluminance = glm::vec3(illuminance[0]);
+    sunSkyUBOData_.surfaceSkyIlluminance = glm::vec3(illuminance[1]);
+    OpenGLState::BindFramebuffer(0);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(2, textures);
 }
 
 void OpenGLAtmosphere::ShowSunShadowmaps(GLfloat x, GLfloat y, GLfloat scale)

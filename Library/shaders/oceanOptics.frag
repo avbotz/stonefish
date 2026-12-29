@@ -118,17 +118,13 @@ vec3 SunIlluminanceInWater(vec3 Eh, vec3 sunDir, vec3 S)
 
 /*
     Relative intensity of the direct sun light under water, resulting from focusing by the surface ripples (caustics).
-    Uses screen-space derivatives, so it has to be called in uniform control flow.
     \param P position of the point
     \param S direction of propagation of the refracted sun light
     \param z depth of the point below the surface
+    \param footprint size of the area to average it over [m]
 */
-float Caustics(vec3 P, vec3 S, float z)
+float FocusedLight(vec3 P, vec3 S, float z, float footprint)
 {
-	//Footprint of the pixel in the map (derivatives taken before any branching)
-	vec2 dx = (dFdx(P.xy) - S.xy/max(S.z, 1e-3) * dFdx(z))/causticsTileSize;
-	vec2 dy = (dFdy(P.xy) - S.xy/max(S.z, 1e-3) * dFdy(z))/causticsTileSize;
-
 	if(z <= 0.0 || S.z <= 0.0)
 		return 1.0;
 
@@ -140,11 +136,9 @@ float Caustics(vec3 P, vec3 S, float z)
 	float l0 = floor(layer);
 	float l1 = min(l0 + 1.0, causticsLayers - 1.0);
 
-	//Filtered over the pixel footprint (avoids aliasing on distant surfaces),
-	//but at least over the blur due to the angular size of the sun (0.27 deg in air, reduced by refraction)
+	//Filtered at least over the blur due to the angular size of the sun (0.27 deg in air, reduced by refraction)
 	float mapSize = float(textureSize(texCaustics, 0).x);
-	float footprint = max(max(length(dx), length(dy)), z * 0.0035/causticsTileSize);
-	float lod = log2(max(footprint * mapSize, 1.0));
+	float lod = log2(max(max(footprint, z * 0.0035)/causticsTileSize * mapSize, 1.7)); //The folds in the map have jagged edges
 	float maxLod = log2(mapSize);
 	
 	//Normalization by the mean intensity (energy lost where the focused light is smaller than a texel)
@@ -155,6 +149,17 @@ float Caustics(vec3 P, vec3 S, float z)
 	//Light is not focused yet just under the surface, scattering reduces the contrast
 	c = mix(1.0, c, clamp(z/causticsDepth0, 0.0, 1.0));
 	return mix(1.0, c, exp(-bWater.g * z));
+}
+
+/*
+    The same, averaged over the footprint of the pixel (avoids aliasing on distant surfaces).
+    Uses screen-space derivatives, so it has to be called in uniform control flow.
+*/
+float Caustics(vec3 P, vec3 S, float z)
+{
+	vec2 dx = dFdx(P.xy) - S.xy/max(S.z, 1e-3) * dFdx(z);
+	vec2 dy = dFdy(P.xy) - S.xy/max(S.z, 1e-3) * dFdy(z);
+	return FocusedLight(P, S, z, max(length(dx), length(dy)));
 }
 
 /*
@@ -202,10 +207,8 @@ void DiffuseLightInWater(vec3 Esun, vec3 Esky, vec3 sunDir, vec3 S, out vec3 Edo
 /*
     Irradiance of a surface with normal N at depth z, by the diffuse light in water (see DiffuseLightInWater).
 */
-vec3 DiffuseIlluminanceInWater(vec3 Esun, vec3 Esky, vec3 sunDir, vec3 S, vec3 N, float z)
+vec3 DiffuseIlluminanceInWater(vec3 Edown0, vec3 Eup, vec3 N, float z)
 {
-    vec3 Edown0, Eup;
-    DiffuseLightInWater(Esun, Esky, sunDir, S, Edown0, Eup);
     z = clamp(z, 0.0, waterBottom.x);
     return Edown0 * BeerLambert(z) * 0.5 * (1.0 - N.z) + Eup * BeerLambert(waterBottom.x - z) * 0.5 * (1.0 + N.z);
 }
@@ -224,10 +227,8 @@ vec3 PathIntegral(vec3 k, float d)
     \param z depth of the eye (or of the point where the ray enters the water)
     \param d length of the ray in water
 */
-vec3 InScatteringDiffuse(vec3 Esun, vec3 Esky, vec3 sunDir, vec3 S, vec3 V, float z, float d)
+vec3 InScatteringDiffuse(vec3 Edown0, vec3 Eup, vec3 V, float z, float d)
 {
-    vec3 Edown0, Eup;
-    DiffuseLightInWater(Esun, Esky, sunDir, S, Edown0, Eup);
     z = clamp(z, 0.0, waterBottom.x);
     //The light is only there between the surface and the bottom
     if(V.z > 1e-4)

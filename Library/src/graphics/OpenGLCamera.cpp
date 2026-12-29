@@ -56,6 +56,9 @@ OpenGLCamera::OpenGLCamera(GLint x, GLint y, GLint width, GLint height, glm::vec
 	toneMapping_ = true;
     antiAliasing_ = false;
     aoFactor_ = 0;
+    pixelShift_ = glm::vec2(0.f);
+    meanTex_ = 0;
+    meanFBO_ = 0;
     reflectionFBO_ = 0;
     reflectionTex_[0] = reflectionTex_[1] = 0;
     
@@ -218,6 +221,11 @@ OpenGLCamera::~OpenGLCamera()
 {
     glDeleteTextures(2, renderColorTex_);
     glDeleteTextures(1, &renderViewNormalTex_);
+    if(meanFBO_ != 0)
+    {
+        glDeleteFramebuffers(1, &meanFBO_);
+        glDeleteTextures(1, &meanTex_);
+    }
     glDeleteTextures(1, &renderDepthStencilTex_);
     glDeleteTextures(1, &exposureTex_);
     glDeleteTextures(2, linearDepthTex_);
@@ -254,7 +262,8 @@ OpenGLCamera::~OpenGLCamera()
 
 glm::mat4 OpenGLCamera::GetProjectionMatrix() const
 {
-    return projection_;
+    glm::vec3 shift(2.f * pixelShift_/glm::vec2(viewportWidth_, viewportHeight_), 0.f);
+    return glm::translate(glm::mat4(1.f), shift) * projection_;
 }
 
 GLfloat OpenGLCamera::GetFOVX() const
@@ -644,6 +653,42 @@ void OpenGLCamera::DrawSSR(bool waterUnderside)
     OpenGLState::UseProgram(0);
     OpenGLState::UnbindTexture(TEX_POSTPROCESS1);
     OpenGLState::DisableBlend();
+    OpenGLState::EnableDepthTest();
+}
+
+void OpenGLCamera::SetPixelShift(glm::vec2 shift)
+{
+    pixelShift_ = shift;
+}
+
+void OpenGLCamera::Accumulate(unsigned int index, unsigned int count)
+{
+    if(meanFBO_ == 0)
+    {
+        meanTex_ = OpenGLContent::GenerateTexture(GL_TEXTURE_2D, glm::uvec3(viewportWidth_, viewportHeight_, 0), 
+                                                  GL_RGBA32F, GL_RGBA, GL_FLOAT, NULL, FilteringMode::NEAREST, false);
+        meanFBO_ = OpenGLContent::GenerateFramebuffer({FBOTexture(GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, meanTex_)});
+    }
+    OpenGLContent* content = static_cast<GraphicalSimulationApp*>(SimulationApp::GetApp())->GetGlPipeline()->GetContent();
+    OpenGLState::DisableDepthTest();
+    OpenGLState::BindFramebuffer(meanFBO_);
+    OpenGLState::Viewport(0, 0, viewportWidth_, viewportHeight_);
+    if(index == 0)
+    {
+        const GLfloat black[4] = {0.f, 0.f, 0.f, 0.f};
+        glClearBufferfv(GL_COLOR, 0, black);
+    }
+    OpenGLState::EnableBlend();
+    glBlendColor(0.f, 0.f, 0.f, 1.f/(GLfloat)count);
+    glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE);
+    content->DrawTexturedSAQ(renderColorTex_[lastActiveRenderColorBuffer_]);
+    OpenGLState::DisableBlend();
+    if(index + 1 == count)
+    {
+        OpenGLState::BindFramebuffer(renderFBO_);
+        SetRenderBuffers(0, false, false);
+        content->DrawTexturedSAQ(meanTex_);
+    }
     OpenGLState::EnableDepthTest();
 }
 

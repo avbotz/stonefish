@@ -51,13 +51,14 @@ const float rippleTileSize = 2.5; //Keep in sync with OpenGLOcean.h
 vec3 GetSolarLuminance();
 vec3 GetSkyLuminance(vec3 camera, vec3 view_ray, float shadow_length, vec3 sun_direction, out vec3 transmittance);
 vec3 GetSkyLuminanceToPoint(vec3 camera, vec3 point, float shadow_length, vec3 sun_direction, out vec3 transmittance);
-vec3 GetSunAndSkyIlluminance(vec3 p, vec3 normal, vec3 sun_direction, out vec3 sky_irradiance);
 vec3 RefractToWater(vec3 I, vec3 N);
 vec3 RefractToAir(vec3 I, vec3 N);
 vec3 BeerLambert(float d);
 float FresnelDielectric(float cosi, float n1, float n2);
 vec3 InScatteringSun(vec3 L, vec3 D, vec3 V, float z, float d);
-vec3 InScatteringDiffuse(vec3 Esun, vec3 Esky, vec3 sunDir, vec3 S, vec3 V, float z, float d);
+float SunShafts(vec3 X, vec3 V, vec3 S, float d);
+void DiffuseLightInWater(vec3 Esun, vec3 Esky, vec3 sunDir, vec3 S, out vec3 Edown0, out vec3 Eup);
+vec3 InScatteringDiffuse(vec3 Edown0, vec3 Eup, vec3 V, float z, float d);
 vec3 InScatteringPointLight(vec3 O, vec3 L, vec3 X, vec3 V, vec3 P, float d, float dw);
 vec3 InScatteringSpotLight(vec3 O, vec3 D, float w, float fn, vec3 L, vec3 X, vec3 V, vec3 P, float d, float dw);
 
@@ -112,14 +113,16 @@ void main()
 	}
 
 	//Water reflected by the surface (replaced by the reflection of the scene where available)
-	vec3 skyIlluminance;
-	vec3 sunIlluminance = GetSunAndSkyIlluminance(Psky - center, waterSurfaceN, sunDirection, skyIlluminance);
+	vec3 sunIlluminance = surfaceSunIlluminance;
+	vec3 skyIlluminance = surfaceSkyIlluminance;
     vec3 S = RefractToWater(-sunDirection, waterSurfaceN);
+	vec3 Edown0, Eup;
+	DiffuseLightInWater(sunIlluminance, skyIlluminance, sunDirection, S, Edown0, Eup);
 	vec3 Lwater = vec3(0.0);
 	if(fresnel > 0.0 && S.z > 0.0 && sunDirection.z < 0.0)
 		Lwater = InScatteringSun(sunIlluminance/whitePoint, S, reflect(-V, normal), 0.0, 1000.0);
 	if(fresnel > 0.0)
-		Lwater += InScatteringDiffuse(sunIlluminance, skyIlluminance, sunDirection, S, reflect(-V, normal), 0.0, 1000.0)/whitePoint;
+		Lwater += InScatteringDiffuse(Edown0, Eup, reflect(-V, normal), 0.0, 1000.0)/whitePoint;
 	if(fresnel > 0.0 && reflectionEnabled > 0.5)
 	{
 		//Reflected ray deviates twice as much as the normal of the rippled surface
@@ -138,8 +141,8 @@ void main()
 	
     //In-scattering
     if(S.z > 0.0 && sunDirection.z < 0.0)
-	    fragColor += InScatteringSun(sunIlluminance/whitePoint, S, -V, max(eyePos.z, 0.0), dw);
-    fragColor += InScatteringDiffuse(sunIlluminance, skyIlluminance, sunDirection, S, -V, max(eyePos.z, 0.0), dw)/whitePoint;
+	    fragColor += InScatteringSun(sunIlluminance/whitePoint, S, -V, max(eyePos.z, 0.0), dw) * SunShafts(eyePos, -V, S, dw);
+    fragColor += InScatteringDiffuse(Edown0, Eup, -V, max(eyePos.z, 0.0), dw)/whitePoint;
     
     //In-scattering from point lights
 	for(int i=0; i<numPointLights; ++i)

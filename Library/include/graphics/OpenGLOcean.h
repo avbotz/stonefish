@@ -283,6 +283,7 @@ namespace sf
         
     protected:
         virtual void InitializeSimulation();
+        static std::vector<GLuint> LoadSunShafts(); //Shaders that tell how much sun light the water scatters
         void SimulateWaves(GLfloat dt);
         float Sqr(float x);
         
